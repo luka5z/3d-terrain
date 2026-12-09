@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From Scratch Blocks to JavaScript</title>
+<meta name="claude:search" content="A step-by-step tutorial for high-school students who know Scratch, explaining how the 3D Terrain project was translated from TurboWarp blocks into JavaScript on a web page. Each step shows the algorithm in pseudocode, the original blocks and the matching JavaScript: seeded random numbers, value noise, biomes, scrolling grids, 3D projection, triangle drawing and the game loop. Includes a block-to-code cheat sheet, a live seed map you can change, and exercises. Dark page with coloured Scratch-style blocks next to code.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Martian+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one reading column with a sticky table of contents beside it. Every step puts the
+   Scratch blocks (drawn in their real category colours) next to the JavaScript that replaced them.
+   Same dark palette as the terrain page, so the two pages read as one project. */
+:root {
+  color-scheme: dark;
+  --ink: #0d131f;
+  --panel: #141c2b;
+  --raised: #1b2538;
+  --line: #2a3650;
+  --text: #e7ebdc;
+  --muted: #9aa5ba;
+  --accent: #e6d94f;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Scratch block category colours */
+  --sb-event: #c99a00; --sb-control: #cf8b17; --sb-var: #e0752a; --sb-list: #d9602c;
+  --sb-op: #3f9e3f; --sb-my: #d9486e; --sb-pen: #0e9a6c; --sb-sense: #3f97c4; --sb-motion: #3f78d8; --sb-looks: #8061d6;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0; background: var(--ink); color: var(--text);
+  font-family: var(--font-body); font-size: 17px; line-height: 1.6;
+}
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wrap { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 48px; max-width: 1180px; margin: 0 auto; padding: 32px 24px 96px; }
+nav.toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; font-size: 14px; }
+nav.toc .cap { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: toc; }
+nav.toc li a { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
+nav.toc li a:hover { background: var(--raised); }
+nav.toc .demo { display: block; margin-bottom: 20px; padding: 10px 12px; border-radius: 8px; background: var(--accent); color: #1a1a08; font-weight: 600; text-decoration: none; text-align: center; }
+main { min-width: 0; }
+header.top { margin-bottom: 40px; }
+.eyebrow { font-family: var(--font-mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(34px, 5vw, 54px); line-height: 1.02; letter-spacing: -0.025em; margin: 0 0 16px; text-wrap: balance; }
+h1 span { color: var(--accent); }
+.lede { font-size: 20px; color: var(--text); max-width: 62ch; margin: 0; }
+section { margin-top: 64px; }
+h2 { font-family: var(--font-display); font-weight: 800; font-size: 30px; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 6px; text-wrap: balance; }
+h2 .n { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--accent); letter-spacing: .1em; display: block; margin-bottom: 8px; }
+h3 { font-size: 19px; font-weight: 600; margin: 32px 0 8px; text-wrap: balance; }
+p, ul, ol.steps { max-width: 68ch; margin: 12px 0; }
+li { margin: 4px 0; }
+code { font-family: var(--font-mono); font-size: .8em; background: var(--raised); padding: 2px 5px; border-radius: 4px; }
+pre {
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; margin: 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+  overflow-x: auto; tab-size: 2; color: var(--text);
+}
+pre code { background: none; padding: 0; font-size: inherit; }
+pre .c { color: var(--muted); }
+pre.pseudo { border-left: 3px solid var(--accent); background: var(--raised); }
+.label { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 20px 0 6px; }
+.pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; margin: 8px 0 16px; }
+.pair > div { min-width: 0; }
+.pair .label { margin-top: 8px; }
+
+/* Scratch-style blocks */
+.sb { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 3px; justify-items: start; overflow-x: auto; }
+.sb div { font-size: 12.5px; font-weight: 600; line-height: 1.35; color: #fff; padding: 5px 10px; border-radius: 5px; white-space: nowrap; }
+.sb .i1 { margin-left: 18px; } .sb .i2 { margin-left: 36px; } .sb .i3 { margin-left: 54px; }
+.sb .ev { background: var(--sb-event); border-radius: 14px 14px 5px 5px; }
+.sb .ctl { background: var(--sb-control); } .sb .var { background: var(--sb-var); } .sb .lst { background: var(--sb-list); }
+.sb .op { background: var(--sb-op); } .sb .my { background: var(--sb-my); } .sb .pen { background: var(--sb-pen); }
+.sb .sen { background: var(--sb-sense); } .sb .mot { background: var(--sb-motion); } .sb .lk { background: var(--sb-looks); }
+.sb .def { background: var(--sb-my); border-radius: 14px 14px 5px 5px; }
+.sb i { font-style: normal; background: rgba(255,255,255,.92); color: #222; border-radius: 99px; padding: 0 7px; font-weight: 400; }
+.sb b { background: rgba(0,0,0,.22); border-radius: 99px; padding: 0 7px; font-weight: 600; }
+
+.note { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); border-radius: 8px; padding: 12px 16px; max-width: 68ch; margin: 16px 0; font-size: 16px; }
+.note strong { color: var(--accent); }
+.try { border: 1px dashed var(--line); border-radius: 8px; padding: 12px 16px; max-width: 68ch; margin: 16px 0; font-size: 16px; }
+.try strong { font-family: var(--font-mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); display: block; margin-bottom: 4px; }
+
+.tablewrap { overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; min-width: 640px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); background: var(--panel); }
+td code { white-space: nowrap; }
+
+/* Pipeline diagram */
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 20px 0; padding: 0; list-style: none; max-width: none; counter-reset: f; }
+.flow li { flex: 1 1 130px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.35; margin: 0; counter-increment: f; }
+.flow li::before { content: counter(f); font-family: var(--font-mono); font-size: 11px; color: var(--accent); display: block; margin-bottom: 4px; }
+.flow li b { display: block; }
+.flow li span { color: var(--muted); font-size: 13px; }
+
+/* Live demo */
+.demo-box { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; }
+.demo-box canvas { width: 300px; max-width: 100%; height: auto; aspect-ratio: 1; border-radius: 6px; display: block; image-rendering: pixelated; background: #000; }
+.demo-ctl { display: grid; gap: 12px; font-size: 15px; }
+.demo-ctl label { display: grid; gap: 4px; }
+.demo-ctl input[type=number] { font-family: var(--font-mono); font-size: 15px; width: 140px; color: var(--text); background: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.demo-ctl input[type=range] { width: 100%; max-width: 260px; accent-color: var(--accent); }
+.demo-ctl output { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+button { font: inherit; font-weight: 600; font-size: 14px; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; cursor: pointer; justify-self: start; }
+button:hover { border-color: var(--muted); }
+.cta { display: inline-block; margin-top: 20px; padding: 12px 18px; border-radius: 8px; background: var(--accent); color: #1a1a08; font-weight: 600; text-decoration: none; }
+footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+
+@media (max-width: 900px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px 16px 64px; }
+  nav.toc { position: static; max-height: none; }
+  nav.toc ol { grid-template-columns: 1fr 1fr; }
+  .pair, .demo-box { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) { nav.toc ol { grid-template-columns: 1fr; } body { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <a class="demo" href="index.html">Open the live terrain</a>
+  <p class="cap">Contents</p>
+  <ol>
+    <li><a href="#big-picture">The big picture</a></li>
+    <li><a href="#cheat-sheet">Blocks to code cheat sheet</a></li>
+    <li><a href="#page">1 · A page with a canvas</a></li>
+    <li><a href="#seed">2 · The seed</a></li>
+    <li><a href="#noise">3 · Smooth noise</a></li>
+    <li><a href="#biomes">4 · Hills and biomes</a></li>
+    <li><a href="#colour">5 · Colouring a point</a></li>
+    <li><a href="#grid">6 · The scrolling grids</a></li>
+    <li><a href="#camera">7 · Camera and projection</a></li>
+    <li><a href="#drawing">8 · Deciding what to draw</a></li>
+    <li><a href="#triangles">9 · Filling triangles</a></li>
+    <li><a href="#loop">10 · Game loop and keys</a></li>
+    <li><a href="#ui">11 · Dialog and sliders</a></li>
+    <li><a href="#publish">12 · Putting it online</a></li>
+    <li><a href="#exercises">Exercises</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="top">
+  <p class="eyebrow">Tutorial · 3D Terrain</p>
+  <h1>From Scratch blocks to <span>JavaScript</span></h1>
+  <p class="lede">The <a href="index.html">3D Terrain page</a> started life as a Scratch project made in TurboWarp. This guide walks through how it works and how every group of blocks became JavaScript, so you can do the same with your own projects.</p>
+</header>
+
+<section id="big-picture">
+  <h2>The big picture</h2>
+  <p>The program never stores a map. It has a recipe that answers one question: <em>how high is the ground at position (x, z)?</em> Because the recipe always gives the same answer for the same position and seed, the world can go on forever and still look the same when you come back.</p>
+  <p>Every frame, the program runs this pipeline:</p>
+  <ol class="flow">
+    <li><b>Seed</b><span>One number fills a table of 256 random values.</span></li>
+    <li><b>Noise</b><span>The table is blended into smooth hills.</span></li>
+    <li><b>Grids</b><span>Heights and colours near the camera are stored in lists.</span></li>
+    <li><b>Projection</b><span>3D corner points become 2D screen points.</span></li>
+    <li><b>Triangles</b><span>Each tile is drawn as two coloured triangles, far ones first.</span></li>
+  </ol>
+  <p>The original has one sprite with about 1,150 blocks in 14 custom blocks. The JavaScript version keeps the same structure: one function per custom block. Some block names are Polish, so here is the dictionary used in this guide.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Custom block</th><th>JavaScript function</th><th>What it does</th></tr>
+    <tr><td>Hash</td><td><code>hash(ix, iz)</code></td><td>Picks a repeatable random number for a grid corner</td></tr>
+    <tr><td>Find Height</td><td><code>findHeight(x, z, scale)</code></td><td>Smooth noise between 0 and 1</td></tr>
+    <tr><td>Smooth01</td><td><code>smooth01(a, b, val)</code></td><td>Soft switch from 0 to 1</td></tr>
+    <tr><td>Noise</td><td><code>noise(x, z)</code></td><td>Final ground height, plus biome weights</td></tr>
+    <tr><td>Generuj Punkt (generate point)</td><td><code>genPoint(gx, gz, L)</code></td><td>Stores height and colour of one grid point</td></tr>
+    <tr><td>Bufor (buffer)</td><td><code>fillBuffers()</code></td><td>Fills the grids around the camera</td></tr>
+    <tr><td>Aktualizuj Bufor (update buffer)</td><td><code>updateBuffers()</code></td><td>Adds new rows and columns as you move</td></tr>
+    <tr><td>Camera Movement</td><td><code>moveCamera(dt)</code></td><td>Reads keys, moves and turns the camera</td></tr>
+    <tr><td>Rzutuj (project)</td><td><code>project(px, py, pz)</code></td><td>3D point to screen point</td></tr>
+    <tr><td>Draw, Draw Quarter</td><td><code>buildFrame()</code>, <code>drawQuarter(...)</code></td><td>Chooses the tiles to draw, in the right order</td></tr>
+    <tr><td>Draw Triangle</td><td><code>tri(...)</code>, <code>drawFrame()</code></td><td>Puts a filled triangle on screen</td></tr>
+  </table></div>
+</section>
+
+<section id="cheat-sheet">
+  <h2>Blocks to code cheat sheet</h2>
+  <p>Most blocks have a direct JavaScript twin. A few behave differently, and those differences cause most translation bugs. Keep this table open while you translate.</p>
+  <div class="tablewrap"><table>
+    <tr><th>In Scratch</th><th>In JavaScript</th><th>Watch out for</th></tr>
+    <tr><td>set <em>x</em> to 5</td><td><code>let x = 5;</code> then <code>x = 5;</code></td><td>Declare a variable once with <code>let</code> (or <code>const</code> if it never changes).</td></tr>
+    <tr><td>change <em>x</em> by 1</td><td><code>x += 1;</code></td><td></td></tr>
+    <tr><td>define My Block (a) (b)</td><td><code>function myBlock(a, b) { ... }</code></td><td>A function can <code>return</code> a value. Scratch blocks cannot, so the original stores results in variables such as <em>hash</em> and <em>height</em>.</td></tr>
+    <tr><td>item (i) of list</td><td><code>list[i - 1]</code></td><td>Scratch counts from 1. JavaScript counts from 0.</td></tr>
+    <tr><td>(a) mod (b)</td><td><code>((a % b) + b) % b</code></td><td>JavaScript's <code>%</code> gives a negative answer for negative <code>a</code>. Scratch's mod never does.</td></tr>
+    <tr><td>sin of (angle)</td><td><code>Math.sin(angle * Math.PI / 180)</code></td><td>Scratch uses degrees. JavaScript uses radians.</td></tr>
+    <tr><td>floor of, sqrt of, round</td><td><code>Math.floor</code>, <code>Math.sqrt</code>, <code>Math.round</code></td><td></td></tr>
+    <tr><td>if &lt;&gt; then … else</td><td><code>if (cond) { ... } else { ... }</code></td><td><code>=</code> in a condition becomes <code>===</code>.</td></tr>
+    <tr><td>repeat (10)</td><td><code>for (let i = 0; i &lt; 10; i++) { ... }</code></td><td></td></tr>
+    <tr><td>repeat until &lt;&gt;</td><td><code>while (!cond) { ... }</code></td><td>Note the "not": <em>until</em> stops when true, <em>while</em> continues when true.</td></tr>
+    <tr><td>forever</td><td><code>requestAnimationFrame(frame)</code></td><td>A real endless loop would freeze the page. See <a href="#loop">step 10</a>.</td></tr>
+    <tr><td>&lt;key (w) pressed?&gt;</td><td>Remember keys in a <code>Set</code></td><td>The browser tells you when a key goes down or up. You keep the list yourself.</td></tr>
+    <tr><td>ask and wait</td><td>A form on the page</td><td>See <a href="#ui">step 11</a>.</td></tr>
+    <tr><td>pen down, go to x y</td><td>Canvas drawing commands</td><td>Canvas y grows downward and (0, 0) is the top left corner.</td></tr>
+    <tr><td>run without screen refresh</td><td>Nothing to do</td><td>JavaScript always finishes a function before the screen updates.</td></tr>
+  </table></div>
+</section>
+
+<section id="page">
+  <h2><span class="n">STEP 1</span>A page with a canvas</h2>
+  <p>A Scratch project has a stage. A web page has to create its own. The smallest useful page is an HTML file with a <code>&lt;canvas&gt;</code> element (the stage) and a <code>&lt;script&gt;</code> element (the code area).</p>
+  <pre><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;title&gt;My terrain&lt;/title&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;canvas id="view" width="480" height="360"&gt;&lt;/canvas&gt;
+
+  &lt;script&gt;
+    const canvas = document.getElementById('view');   <span class="c">// find the stage</span>
+    const ctx = canvas.getContext('2d');              <span class="c">// get its "pen"</span>
+    ctx.fillStyle = 'rgb(57, 250, 255)';              <span class="c">// set pen colour</span>
+    ctx.fillRect(0, 0, 480, 360);                     <span class="c">// paint the sky</span>
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre>
+  <p>Save this as <code>index.html</code> and double-click it. It opens in your browser with a cyan rectangle the size of the Scratch stage. Everything else in this guide goes inside that <code>&lt;script&gt;</code> element.</p>
+  <p>The terrain page is built the same way. It has three parts in one file: HTML for the panels and the canvas, CSS in a <code>&lt;style&gt;</code> element for how they look, and JavaScript in a <code>&lt;script&gt;</code> element for what they do.</p>
+  <div class="note"><strong>Tip.</strong> Press F12 in the browser to open the developer tools. The Console tab shows errors with line numbers, and you can type <code>console.log(x)</code> in your code to print a value, like a "say" block for debugging.</div>
+</section>
+
+<section id="seed">
+  <h2><span class="n">STEP 2</span>The seed: random numbers you can repeat</h2>
+  <p>"Pick random" gives different numbers every time, which is useless for a world you want to visit twice. So the project makes its own random numbers with a formula. Starting from the seed, it repeatedly multiplies, adds, and keeps the remainder. The numbers look random, but the same seed always gives the same list.</p>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>state ← seed
+repeat 256 times:
+    state ← (state × 1664525 + 1013904223) mod 4294967296
+    add (top 8 bits of state) to the list RAND     <span class="c">// a number from 0 to 255</span></code></pre>
+  <div class="pair">
+    <div>
+      <p class="label">Scratch</p>
+      <div class="sb">
+        <div class="lst">delete all of <b>RAND</b></div>
+        <div class="var">set <b>stan</b> to <i>Seed mod 4294967296</i></div>
+        <div class="ctl">repeat <i>256</i></div>
+        <div class="var i1">set <b>stan</b> to <i>(stan × 1664525 + 1013904223) mod 4294967296</i></div>
+        <div class="lst i1">add <i>floor of (stan / 16777216) mod 256</i> to <b>RAND</b></div>
+      </div>
+    </div>
+    <div>
+      <p class="label">JavaScript</p>
+      <pre><code>const RAND = new Uint8Array(256);
+
+function setSeed(s) {
+  seed = s;
+  let stan = ((s % 4294967296) + 4294967296) % 4294967296;
+  for (let i = 0; i &lt; 256; i++) {
+    stan = (stan * 1664525 + 1013904223) % 4294967296;
+    RAND[i] = Math.floor(stan / 16777216) % 256;
+  }
+}</code></pre>
+    </div>
+  </div>
+  <p>Three things changed in the translation:</p>
+  <ul>
+    <li><strong>The list became a typed array.</strong> <code>new Uint8Array(256)</code> is a list of exactly 256 whole numbers from 0 to 255. It never grows, so there is no "delete all" and no "add". We write straight into slot <code>i</code>.</li>
+    <li><strong>"repeat 256" became a <code>for</code> loop</strong> whose counter <code>i</code> runs from 0 to 255, which doubles as the list position.</li>
+    <li><strong>The first mod uses the safe form</strong> from the cheat sheet, so a negative seed still works as it does in Scratch.</li>
+  </ul>
+  <p>4294967296 is 2<sup>32</sup> and 16777216 is 2<sup>24</sup>. Dividing a 32-bit number by 2<sup>24</sup> and flooring keeps its top 8 bits, which are the most random-looking part.</p>
+</section>
+
+<section id="noise">
+  <h2><span class="n">STEP 3</span>Smooth noise: from random dots to rolling hills</h2>
+  <p>If every point got its own random height, the ground would look like TV static. Instead, the project puts random values only at the corners of a coarse grid and <em>blends</em> between them. This is called value noise.</p>
+  <h3>A random number for each corner</h3>
+  <p>The Hash block turns two whole numbers (a corner's position) into a value between 0 and 1. It looks up the table twice, using the first answer to shuffle the second lookup, so that nearby corners get unrelated values.</p>
+  <div class="pair">
+    <div>
+      <p class="label">Scratch</p>
+      <div class="sb">
+        <div class="def">define Hash <i>ix</i> <i>iz</i></div>
+        <div class="var">set <b>i</b> to <i>(ix mod 256) + 1</i></div>
+        <div class="var">set <b>l1</b> to <i>item (i) of RAND</i></div>
+        <div class="var">set <b>i</b> to <i>((l1 + iz) mod 256) + 1</i></div>
+        <div class="var">set <b>l2</b> to <i>item (i) of RAND</i></div>
+        <div class="var">set <b>hash</b> to <i>l2 / 255</i></div>
+      </div>
+    </div>
+    <div>
+      <p class="label">JavaScript</p>
+      <pre><code>const hash = (ix, iz) =&gt;
+  RAND[(RAND[ix &amp; 255] + iz) &amp; 255] / 255;</code></pre>
+      <p>Six blocks became one line. Here is why each piece is allowed:</p>
+      <ul>
+        <li>The <code>+ 1</code> disappears because JavaScript lists start at 0.</li>
+        <li><code>ix &amp; 255</code> means the same as <code>ix mod 256</code> for whole numbers, including negative ones. It keeps only the lowest 8 bits.</li>
+        <li>The helper variables <em>i</em>, <em>l1</em>, <em>l2</em> are not needed, because one lookup can sit inside another.</li>
+        <li>The function <em>returns</em> the answer. No shared <em>hash</em> variable.</li>
+      </ul>
+    </div>
+  </div>
+  <h3>Blending between four corners</h3>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>to find the height at (x, z) with a given scale:
+    sx ← x × scale,  sy ← z × scale              <span class="c">// small scale = wide hills</span>
+    fx ← floor(sx),  fy ← floor(sy)              <span class="c">// which grid square are we in?</span>
+    tx ← sx − fx,    ty ← sy − fy                <span class="c">// how far across it, 0 to 1</span>
+    h ← tx × tx × (3 − 2 × tx)                   <span class="c">// ease in and out</span>
+    v ← ty × ty × (3 − 2 × ty)
+    bottom ← mix(corner(fx, fy),   corner(fx+1, fy),   h)
+    top    ← mix(corner(fx, fy+1), corner(fx+1, fy+1), h)
+    answer ← mix(bottom, top, v)
+
+where mix(a, b, t) = a + t × (b − a)</code></pre>
+  <p>The <code>mix</code> formula is worth remembering. With <code>t = 0</code> you get <code>a</code>, with <code>t = 1</code> you get <code>b</code>, and anything between slides from one to the other. The whole project is built from this one idea: heights, colours, beaches and snow all use it.</p>
+  <p>The line <code>t × t × (3 − 2 × t)</code> bends the slide so it starts and ends gently. Without it you would see creases along the grid lines.</p>
+  <p class="label">JavaScript</p>
+  <pre><code>function findHeight(x, z, scale) {
+  const sx = x * scale, sy = z * scale;
+  const fx = Math.floor(sx), fy = Math.floor(sy);
+  const tx = sx - fx, ty = sy - fy;
+  const h = (3 - 2 * tx) * tx * tx, v = (3 - 2 * ty) * ty * ty;
+  const n00 = hash(fx, fy),     n10 = hash(fx + 1, fy);
+  const n01 = hash(fx, fy + 1), n11 = hash(fx + 1, fy + 1);
+  const lo = n00 + h * (n10 - n00);      <span class="c">// "dol" (bottom) in the original</span>
+  const hi = n01 + h * (n11 - n01);      <span class="c">// "gora" (top)</span>
+  return lo + v * (hi - lo);
+}</code></pre>
+  <p>In Scratch this block needs eight blocks just to call Hash four times, because each call has to be followed by "set n00 to (hash)" to save the answer before the next call overwrites it. With <code>return</code>, that copying is gone.</p>
+
+  <h3>Try it: your seed as a map</h3>
+  <p>This map is drawn by the functions from steps 2 to 5, running right here on this page. Each pixel asks "what colour is the ground here?" Change the seed and the whole world changes.</p>
+  <div class="demo-box">
+    <canvas id="map" width="150" height="150" aria-label="Top-down map of the terrain for the chosen seed"></canvas>
+    <div class="demo-ctl">
+      <label for="demo-seed">Seed
+        <input type="number" id="demo-seed" value="1337" min="1" step="1">
+      </label>
+      <label for="demo-zoom">World units per pixel <output id="demo-zoom-out">48</output>
+        <input type="range" id="demo-zoom" min="8" max="160" step="8" value="48">
+      </label>
+      <button type="button" id="demo-random">Random seed</button>
+      <p style="margin:0;color:var(--muted);font-size:14px">Blue is water, yellow is beach, green is plains, tan is desert, grey is mountain and white is snow.</p>
+    </div>
+  </div>
+</section>
+
+<section id="biomes">
+  <h2><span class="n">STEP 4</span>Hills and biomes</h2>
+  <p>One layer of noise makes boring, even bumps. The Noise block adds three layers at different sizes: big hills, medium bumps and small detail. Then a fourth, very wide layer decides the <em>biome</em>: desert, plains or mountains.</p>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>to find the ground height at (x, z):
+    sum ← findHeight(scale 0.00213) × 400        <span class="c">// big hills</span>
+        + findHeight(scale 0.00487) × 80         <span class="c">// medium bumps</span>
+        + findHeight(scale 0.01952) × 20         <span class="c">// fine detail</span>
+
+    biome ← findHeight(x + 5000, z + 5000, scale 0.0002)   <span class="c">// changes very slowly</span>
+    desert   ← 1 − smooth01(0.28, 0.40, biome)   <span class="c">// strong when biome is low</span>
+    mountain ←     smooth01(0.60, 0.74, biome)   <span class="c">// strong when biome is high</span>
+    plains   ← 1 − (desert + mountain)           <span class="c">// whatever is left</span>
+
+    stretch ← desert × 0.42 + plains × 0.30 + mountain × 1.75
+    lift    ← desert × 35   + plains × 5    + mountain × 65
+    answer  ← 190 + lift + (sum − 190) × stretch            <span class="c">// 190 is the water level</span></code></pre>
+  <p>The three weights always add up to 1, like percentages. A place can be 70% plains and 30% mountain, which is why biomes fade into each other instead of having hard borders. Mountains multiply the hills by 1.75 and deserts flatten them to 0.42.</p>
+  <p><code>smooth01(a, b, val)</code> is the soft switch: 0 when <code>val</code> is below <code>a</code>, 1 when it is above <code>b</code>, and an eased slide in between.</p>
+  <div class="pair">
+    <div>
+      <p class="label">Scratch</p>
+      <div class="sb">
+        <div class="def">define Smooth01 <i>a</i> <i>b</i> <i>val</i></div>
+        <div class="var">set <b>tb</b> to <i>(val − a) / (b − a)</i></div>
+        <div class="ctl">if <i>tb &gt; 1</i> then</div>
+        <div class="var i1">set <b>tb</b> to <i>1</i></div>
+        <div class="ctl">if <i>tb &lt; 0</i> then</div>
+        <div class="var i1">set <b>tb</b> to <i>0</i></div>
+        <div class="var">set <b>s01</b> to <i>tb × tb × (3 − 2 × tb)</i></div>
+      </div>
+    </div>
+    <div>
+      <p class="label">JavaScript</p>
+      <pre><code>function smooth01(a, b, val) {
+  let t = (val - a) / (b - a);
+  t = t &gt; 1 ? 1 : t &lt; 0 ? 0 : t;
+  return t * t * (3 - 2 * t);
+}</code></pre>
+      <p>The line with <code>? :</code> is a compact if/else that produces a value. Read it as: "if t &gt; 1 use 1, otherwise if t &lt; 0 use 0, otherwise keep t."</p>
+    </div>
+  </div>
+  <p class="label">JavaScript</p>
+  <pre><code>let wD = 0, wP = 0, wM = 0;        <span class="c">// biome weights: desert, plains, mountain</span>
+
+function noise(x, z) {
+  let sum = findHeight(x, z, 0.00213) * 400
+          + findHeight(x, z, 0.00487) * 80
+          + findHeight(x, z, 0.01952) * 20;
+  const biome = findHeight(x + 5000, z + 5000, 0.0002);
+  wD = 1 - smooth01(0.28, 0.4, biome);
+  wM = smooth01(0.6, 0.74, biome);
+  wP = 1 - (wD + wM);
+  const amp = wD * 0.42 + wP * 0.3 + wM * 1.75;
+  const off = wD * 35 + wP * 5 + wM * 65;
+  return WATER + off + (sum - WATER) * amp;
+}</code></pre>
+  <div class="note"><strong>One return value is not always enough.</strong> <code>noise</code> has four answers: the height and three weights. A function returns one thing, so the height is returned and the weights stay in shared variables, exactly as the Scratch version does. It is the one place where the JavaScript keeps the Scratch habit.</div>
+</section>
+
+<section id="colour">
+  <h2><span class="n">STEP 5</span>Colouring a point</h2>
+  <p>Colours are mixed with the same weights. Each biome has a red, green and blue value, and the result is the weighted blend. Then two more soft switches paint beaches near the water and snow on high ground.</p>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>height ← noise(x, z)
+colour ← desert × sand + plains × green + mountain × grey
+
+beach ← (1 − smooth01(190, 212, height)) × (1 − mountain)   <span class="c">// just above water, not on cliffs</span>
+colour ← mix(colour, yellow, beach)
+
+snow ← smooth01(355, 395, height)                           <span class="c">// fades in on high ground</span>
+colour ← mix(colour, white, snow)
+
+if height ≤ 190:                                            <span class="c">// under water</span>
+    height ← 190, colour ← blue                             <span class="c">// flat blue surface</span>
+
+store height and colour in the grid</code></pre>
+  <p class="label">JavaScript</p>
+  <pre><code>function genPoint(gx, gz, L) {
+  let sum = noise(gx * L.step, gz * L.step);
+  let R = wD * 224 + wP * 58  + wM * 92;
+  let G = wD * 198 + wP * 168 + wM * 98;
+  let B = wD * 128 + wP * 66  + wM * 104;
+  const tBeach = (1 - smooth01(190, 212, sum)) * (1 - wM);
+  R += (230 - R) * tBeach;  G += (217 - G) * tBeach;  B += (79 - B) * tBeach;
+  const snow = smooth01(355, 395, sum);
+  R += (243 - R) * snow;    G += (243 - G) * snow;    B += (243 - B) * snow;
+  if (sum &lt; 190.01) { sum = WATER; R = 37; G = 94; B = 193; }
+  const idx = (gz &amp; MASK) * N + (gx &amp; MASK);
+  L.Y[idx] = sum;
+  L.K[idx] = (Math.round(R) &lt;&lt; 16) | (Math.round(G) &lt;&lt; 8) | Math.round(B);
+}</code></pre>
+  <p><code>R += (230 - R) * tBeach</code> is the mix formula again, written as "move R towards 230 by the fraction tBeach".</p>
+  <p>The last line packs three numbers into one, so a colour fits in a single list slot. Scratch does it with arithmetic: <code>R × 65536 + G × 256 + B</code>. JavaScript's <code>&lt;&lt; 16</code> ("shift left by 16 bits") is the same as multiplying by 65536, and <code>|</code> joins the pieces. This is the same number format as the hex colour codes you may know from web design: <code>#E6D94F</code> is R = E6, G = D9, B = 4F.</p>
+</section>
+
+<section id="grid">
+  <h2><span class="n">STEP 6</span>The scrolling grids</h2>
+  <p>Running the noise recipe is slow, and each frame needs tens of thousands of heights. So the project calculates each point once and keeps it in a list. In the original the lists are called <em>SiatkaY</em> (grid of heights) and <em>SiatkaK</em> (grid of colours).</p>
+  <h3>A 2D grid inside a 1D list</h3>
+  <p>Scratch lists are a single row of items. To store a square grid, the rows are laid end to end, and one formula finds the slot for column <code>gx</code> and row <code>gz</code>:</p>
+  <div class="pair">
+    <div>
+      <p class="label">Scratch (grid of 128 × 128)</p>
+      <div class="sb">
+        <div class="var">set <b>idx</b> to <i>((gz mod 128) × 128) + (gx mod 128) + 1</i></div>
+        <div class="lst">replace item <i>idx</i> of <b>SiatkaY_0</b> with <i>sum</i></div>
+      </div>
+    </div>
+    <div>
+      <p class="label">JavaScript (grid of N × N, N = 256)</p>
+      <pre><code>const idx = (gz &amp; MASK) * N + (gx &amp; MASK);   <span class="c">// MASK = N - 1</span>
+L.Y[idx] = sum;</code></pre>
+    </div>
+  </div>
+  <h3>The wrap-around trick</h3>
+  <p>The <code>mod</code> is the clever part. The world is endless but the list has a fixed size, so positions wrap around like a clock. Column 0 and column 256 share a slot. That is fine, because the camera only ever needs the points near it, and two points 256 tiles apart are never needed at the same time.</p>
+  <p>When the camera crosses into the next tile, one new column of points comes into range on one side, and it overwrites the column that just fell out of range on the other side. Only 256 points are recalculated, instead of all 65,536.</p>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>every frame, for each grid:
+    newColumn ← floor(cameraX / tileSize)
+    while storedColumn ≠ newColumn:
+        step storedColumn one tile towards newColumn
+        recalculate the single column that just came into range
+    then the same for rows, using cameraZ</code></pre>
+  <p class="label">JavaScript</p>
+  <pre><code>function updateBuffers() {
+  for (const L of LOD) {
+    const ngx = Math.floor(cam.x / L.step), ngz = Math.floor(cam.z / L.step);
+    while (L.gx !== ngx) {
+      let col;
+      if (ngx &gt; L.gx) { L.gx++; col = L.gx + N / 2 - 1; }
+      else            { L.gx--; col = L.gx - N / 2; }
+      for (let z = L.gz - N / 2; z &lt; L.gz + N / 2; z++) genPoint(col, z, L);
+    }
+    <span class="c">// ... the same again for rows (gz) ...</span>
+  }
+}</code></pre>
+  <h3>Three copies became one loop</h3>
+  <p>The project keeps three grids with different tile sizes: 16, 32 and 64 units. Far-away ground uses the coarse grids, so it needs fewer triangles. In Scratch, each grid needs its own lists and variables (<em>SiatkaY_0</em>, <em>SiatkaY_1</em>, <em>SiatkaY_2</em>, <em>old_gx0</em>, <em>old_gx1</em>, ...), and every block that touches a grid has an if/else chain to choose the right one. The update block repeats the same code three times.</p>
+  <p>JavaScript can put related values in an <em>object</em> and put the three objects in a list:</p>
+  <pre><code>const LOD = [0, 1, 2].map(l =&gt; ({
+  step: TILE &lt;&lt; l,                  <span class="c">// 16, 32, 64</span>
+  Y: new Float32Array(N * N),       <span class="c">// heights</span>
+  K: new Uint32Array(N * N),        <span class="c">// colours</span>
+  gx: 0, gz: 0,                     <span class="c">// where the grid is centred</span>
+}));</code></pre>
+  <p>Now <code>for (const L of LOD)</code> runs the same code for each grid, and <code>L.Y</code> means "the height list of whichever grid we are on". This removed more blocks than any other change. When you see copy-pasted scripts with a number at the end of each variable name, that is your sign to use a list of objects.</p>
+</section>
+
+<section id="camera">
+  <h2><span class="n">STEP 7</span>Camera and projection</h2>
+  <p>The screen is flat, so every 3D point has to be turned into a 2D point. The block <em>Rzutuj</em> ("project") does it in three moves.</p>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>to project the world point (px, py, pz):
+    <span class="c">// 1. Measure from the camera instead of from the world's centre</span>
+    dx ← px − camX,  dy ← py − camY,  dz ← pz − camZ
+
+    <span class="c">// 2. Turn the world the opposite way to the camera (left/right, then up/down)</span>
+    x ← dx × cosH − dz × sinH
+    z ← dz × cosH + dx × sinH
+    y ← dy × cosV − z × sinV
+    z ← z × cosV + dy × sinV                     <span class="c">// z is now "distance in front of me"</span>
+
+    <span class="c">// 3. Far things look small: divide by the distance</span>
+    if z &gt; near:
+        screenX ← x × focalLength / z
+        screenY ← y × focalLength / z
+    else:
+        the point is behind the camera, do not draw</code></pre>
+  <p>Step 3 is all there is to perspective. A tree twice as far away is divided by a number twice as big, so it appears half the size. The focal length works like a zoom lens: a bigger number magnifies everything, giving a narrower field of view.</p>
+  <div class="pair">
+    <div>
+      <p class="label">Scratch</p>
+      <div class="sb">
+        <div class="def">define Rzutuj <i>px</i> <i>py</i> <i>pz</i></div>
+        <div class="var">set <b>x</b> to <i>(px − Cam X) × cosH − (pz − Cam Z) × sinH</i></div>
+        <div class="var">set <b>z</b> to <i>(pz − Cam Z) × cosH + (px − Cam X) × sinH</i></div>
+        <div class="var">set <b>y</b> to <i>(py − Cam Y) × cosV − z × sinV</i></div>
+        <div class="var">set <b>z</b> to <i>z × cosV + (py − Cam Y) × sinV</i></div>
+        <div class="ctl">if <i>z &gt; near</i> then</div>
+        <div class="var i1">set <b>screenX</b> to <i>x × focal length / z</i></div>
+        <div class="var i1">set <b>screenY</b> to <i>y × focal length / z</i></div>
+        <div class="var i1">set <b>draw?</b> to <i>1</i></div>
+        <div class="ctl">else</div>
+        <div class="var i1">set <b>draw?</b> to <i>0</i></div>
+      </div>
+    </div>
+    <div>
+      <p class="label">JavaScript</p>
+      <pre><code>function project(px, py, pz) {
+  const dx = px - cam.x, dz = pz - cam.z, dy = py - cam.y;
+  const x = dx * cosH - dz * sinH;
+  let   z = dz * cosH + dx * sinH;
+  const y = dy * cosV - z * sinV;
+  z = z * cosV + dy * sinV;
+  if (z &gt; NEAR) {
+    SX = x * focal / z;
+    SY = y * focal / z;
+    return true;
+  }
+  return false;
+}</code></pre>
+      <p>The <em>draw?</em> variable became the return value: <code>true</code> or <code>false</code>. That lets the caller write <code>if (!project(...)) continue;</code> meaning "if this corner cannot be drawn, skip to the next tile".</p>
+    </div>
+  </div>
+  <p>The sines and cosines are worked out once per frame, not once per point, because the camera angle is the same for every point. This is where degrees must become radians:</p>
+  <pre><code>const rad = Math.PI / 180;
+sinH = Math.sin(-cam.h * rad);   cosH = Math.cos(-cam.h * rad);
+sinV = Math.sin(-cam.v * rad);   cosV = Math.cos(-cam.v * rad);</code></pre>
+</section>
+
+<section id="drawing">
+  <h2><span class="n">STEP 8</span>Deciding what to draw</h2>
+  <p>The ground is a quilt of square tiles. Each tile has four corners with heights from the grid, and is drawn as two triangles. The Draw and Draw Quarter blocks choose which tiles to draw and in what order.</p>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>for each ring: far (64-unit tiles), then middle (32), then near (16):
+    for each of the 4 quarters around the camera:
+        for each tile in the quarter, starting with the farthest:
+            skip it if it is outside the ring
+            skip it if it is behind the camera
+            look up the heights of its 4 corners in the grid
+            project the 4 corners; skip the tile if any is behind the camera
+            skip it if all 4 corners are off the same edge of the screen
+            take the tile's colour and make it lighter or darker by its slope
+            draw triangle A-D-C and triangle A-C-B</code></pre>
+  <h3>Far first: the painter's algorithm</h3>
+  <p>Nothing here checks whether a hill hides the lake behind it. The program draws the farthest tiles first and lets nearer tiles paint over them, the way a painter does the sky, then the mountains, then the trees. That is why each loop counts <em>down</em> from the far edge towards the camera.</p>
+  <h3>Skipping work</h3>
+  <p>The fastest triangle is one you never draw. Each "skip" line above is a cheap test that avoids expensive work. Half the tiles are behind you, and many more are off to the side. In JavaScript the <code>continue</code> statement jumps to the next turn of the loop, which reads more easily than the original's five nested "if" blocks:</p>
+  <pre><code>if ((wz - cz) * cosH + (wx - cx) * sinH &lt; -2 * k) continue;      <span class="c">// behind the camera</span>
+...
+if (!project(wx, yA, wz)) continue;  const ax = SX, ay = SY;      <span class="c">// corner A</span>
+...
+if (ax &lt; -halfW &amp;&amp; bx &lt; -halfW &amp;&amp; qx &lt; -halfW &amp;&amp; ex &lt; -halfW) continue;   <span class="c">// all off the left edge</span></code></pre>
+  <h3>Fake sunlight</h3>
+  <p>A tile's slope is the difference between its corner heights. Slopes facing one way are made brighter and slopes facing the other way darker, by up to 30 points. The original uses the pen's "change brightness" block. JavaScript has no such block, so the code multiplies red, green and blue by the same factor, which changes brightness without changing the hue:</p>
+  <pre><code>let shadow = ((yB - yA) + (yD - yA)) / k * shadeK;       <span class="c">// shadeK is 12 by default</span>
+shadow = shadow &gt; 30 ? 30 : shadow &lt; -30 ? -30 : shadow;
+const V = Math.max(r, g, b) / 2.55;                      <span class="c">// current brightness, 0 to 100</span>
+let V2 = V + shadow;                                     <span class="c">// wanted brightness</span>
+const f = V2 / V;   r *= f;  g *= f;  b *= f;</code></pre>
+  <h3>Which way is the triangle facing?</h3>
+  <p>The first block inside Draw Triangle is a test that looks odd at first:</p>
+  <pre><code>if ((x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1) &gt;= 0) return;</code></pre>
+  <p>This number is positive when the three corners appear anticlockwise on screen and negative when they appear clockwise. A ground triangle seen from above is clockwise. If it shows up anticlockwise, you are looking at its underside, so it is skipped.</p>
+</section>
+
+<section id="triangles">
+  <h2><span class="n">STEP 9</span>Filling triangles</h2>
+  <p>This is where the two versions differ the most. The Scratch pen can only draw lines and dots. To fill a triangle, the original stamps the biggest round dot that fits inside it, then traces smaller and smaller outlines towards the corners until the gaps are covered. It works, but it takes about 30 blocks and many pen strokes per triangle.</p>
+  <div class="pair">
+    <div>
+      <p class="label">Scratch (shortened)</p>
+      <div class="sb">
+        <div class="def">define Draw Triangle <i>x1</i> <i>y1</i> <i>x2</i> <i>y2</i> <i>x3</i> <i>y3</i></div>
+        <div class="var">set <b>a</b>, <b>b</b>, <b>c</b> to the side lengths</div>
+        <div class="var">set <b>srx</b>, <b>sry</b>, <b>r</b> to the inner circle</div>
+        <div class="pen">set pen size to <i>2 × r</i></div>
+        <div class="mot">go to x: <i>srx</i> y: <i>sry</i></div>
+        <div class="pen">pen down</div>
+        <div class="pen">pen up</div>
+        <div class="ctl">repeat until <i>r &lt; 1</i></div>
+        <div class="var i1">set <b>r</b> to <i>r × 0.6</i></div>
+        <div class="pen i1">set pen size to <i>2 × r</i></div>
+        <div class="mot i1">trace a smaller triangle outline</div>
+      </div>
+    </div>
+    <div>
+      <p class="label">JavaScript with the 2D canvas</p>
+      <pre><code>ctx.fillStyle = 'rgb(58, 168, 66)';
+ctx.beginPath();
+ctx.moveTo(x1, y1);
+ctx.lineTo(x2, y2);
+ctx.lineTo(x3, y3);
+ctx.closePath();
+ctx.fill();</code></pre>
+      <p>The canvas has a real "fill this shape" command. Start with this version in your own projects. It is the easiest to understand and fast enough for a few thousand triangles.</p>
+    </div>
+  </div>
+  <h3>Mind the y axis</h3>
+  <p>On the Scratch stage, (0, 0) is the centre and y goes up. On a canvas, (0, 0) is the top left corner and y goes down. To convert a Scratch position, with the canvas width <code>w</code> and height <code>h</code>:</p>
+  <pre><code>const canvasX = w / 2 + scratchX;
+const canvasY = h / 2 - scratchY;       <span class="c">// minus, because y is flipped</span></code></pre>
+  <h3>What the terrain page does: hand the list to the graphics card</h3>
+  <p>The terrain page draws around 10,000 triangles per frame and can go up to several times that with a long view distance. To keep that smooth, it does not draw them one at a time. During the frame, <code>tri()</code> only <em>writes down</em> each triangle's three corners and colour in one big list:</p>
+  <pre><code>function vert(x, y, c) {
+  const o = vcount * 3;
+  vf[o] = x;  vf[o + 1] = y;  vu[o + 2] = c;     <span class="c">// position, position, colour</span>
+  vcount++;
+}</code></pre>
+  <p>At the end of the frame, <code>drawFrame()</code> sends the whole list to the graphics card in one go with WebGL, the browser's way of talking to it:</p>
+  <pre><code>gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(vbuf, 0, vcount * 12), gl.STREAM_DRAW);
+gl.drawArrays(gl.TRIANGLES, 0, vcount);</code></pre>
+  <p>The graphics card fills all the triangles at once, in the order they appear in the list, so the far-first rule from step 8 still decides what ends up on top. The maths that decides <em>where</em> each corner goes is still the code translated from Scratch. Only the colouring-in is handed over.</p>
+  <div class="note"><strong>Same result, less work.</strong> This is a common pattern when translating. First make a faithful copy, block for block. Then look for the parts that only existed to work around a limit of the old tool, such as the pen's missing fill, and replace them with what the new tool does well.</div>
+</section>
+
+<section id="loop">
+  <h2><span class="n">STEP 10</span>Game loop and keys</h2>
+  <h3>"Forever" without freezing the page</h3>
+  <p>In Scratch, a forever loop pauses after each pass so the stage can redraw. A JavaScript <code>while (true)</code> loop never pauses, and the page would freeze. Instead, you ask the browser: "call my function just before you next redraw the screen." The function ends by asking again.</p>
+  <div class="pair">
+    <div>
+      <p class="label">Scratch</p>
+      <div class="sb">
+        <div class="ev">when green flag clicked</div>
+        <div class="ctl">forever</div>
+        <div class="my i1">Camera Movement</div>
+        <div class="my i1">Aktualizuj Bufor</div>
+        <div class="my i1">Draw</div>
+        <div class="var i1">set <b>FPS</b> to <i>round (1 / timer)</i></div>
+        <div class="sen i1">reset timer</div>
+      </div>
+    </div>
+    <div>
+      <p class="label">JavaScript</p>
+      <pre><code>let lastT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);          <span class="c">// "and again, please"</span>
+  const dt = Math.min(0.1, (now - lastT) / 1000 || 0.016);
+  lastT = now;
+  moveCamera(dt);
+  updateBuffers();
+  buildFrame();
+  drawFrame();
+}
+requestAnimationFrame(frame);            <span class="c">// the green flag</span></code></pre>
+    </div>
+  </div>
+  <p>The browser passes in <code>now</code>, the current time in milliseconds. Subtracting the previous time gives <code>dt</code>, the seconds since the last frame, and <code>1 / dt</code> is the frame rate.</p>
+  <h3>Same speed on every computer</h3>
+  <p>The original moves the camera 6 units per frame. Scratch runs at 30 frames per second, so that is 180 units per second. Browsers usually run at 60 frames per second, and some screens at 120 or more, so "6 per frame" would be two or four times too fast. Multiplying every movement by <code>dt</code> fixes it:</p>
+  <pre><code>const tick = dt * 30;                 <span class="c">// how many "Scratch frames" passed</span>
+cam.x += forward * settings.speed * tick;</code></pre>
+  <h3>Reading the keyboard</h3>
+  <p>Scratch lets you ask "is key W pressed?" at any moment. The browser instead sends a message when a key goes down and another when it comes up. The program remembers which keys are currently held in a <code>Set</code>, a list with no duplicates:</p>
+  <pre><code>const keys = new Set();
+window.addEventListener('keydown', e =&gt; keys.add(e.code));
+window.addEventListener('keyup',   e =&gt; keys.delete(e.code));
+
+const K = code =&gt; keys.has(code) ? 1 : 0;      <span class="c">// 1 if held, 0 if not</span></code></pre>
+  <p>The little <code>K</code> function copies a neat Scratch trick. The original subtracts two "key pressed?" blocks, treating true as 1 and false as 0, so one line handles forward, backward and standing still:</p>
+  <div class="pair">
+    <div>
+      <p class="label">Scratch</p>
+      <div class="sb">
+        <div class="var">change <b>Cam X</b> by <i>(key w pressed? − key s pressed?) × sin of (Cam Rot H × −1) × speed</i></div>
+      </div>
+    </div>
+    <div>
+      <p class="label">JavaScript</p>
+      <pre><code>const a = -cam.h * Math.PI / 180;
+const fwd = K('KeyW') - K('KeyS');       <span class="c">// 1, 0 or -1</span>
+cam.x += fwd * Math.sin(a) * sp;
+cam.z += fwd * Math.cos(a) * sp;</code></pre>
+    </div>
+  </div>
+  <p>Moving by <code>sin</code> of the heading in x and <code>cos</code> in z walks in the direction you are facing. It is the same idea as "move 10 steps" for a sprite that has been turned.</p>
+</section>
+
+<section id="ui">
+  <h2><span class="n">STEP 11</span>Dialog and sliders</h2>
+  <h3>"Ask and wait" becomes a form</h3>
+  <p>The original starts with <em>ask "Seed?" and wait</em>. A page has no such block, so it shows a box with a text field and a button, and runs a function when the form is submitted:</p>
+  <pre><code>&lt;form id="seedform"&gt;
+  &lt;input id="seed" type="text" placeholder="Empty for a random seed"&gt;
+  &lt;button type="submit"&gt;Explore&lt;/button&gt;
+&lt;/form&gt;
+
+&lt;script&gt;
+document.getElementById('seedform').addEventListener('submit', e =&gt; {
+  e.preventDefault();                             <span class="c">// stay on this page</span>
+  let s = Number(document.getElementById('seed').value);
+  if (s === 0) s = Math.floor(Math.random() * 10001);   <span class="c">// pick random 0 to 10000</span>
+  setSeed(s);
+  fillBuffers();
+});
+&lt;/script&gt;</code></pre>
+  <p>This is the biggest change in thinking. A Scratch script <em>waits</em> at the ask block. JavaScript does not wait. It says "when this happens, run that function" and carries on. Clicks, key presses and form submissions all work this way, like "when this sprite clicked" hat blocks.</p>
+  <p>The ten preset seeds are ordinary buttons made in a loop from a list, each one filling in the text field for you:</p>
+  <pre><code>const PRESET_SEEDS = [7, 1337, 2024, 4242, 8086, 27182, 31415, 55555, 90210, 123456];
+for (const s of PRESET_SEEDS) {
+  const b = document.createElement('button');
+  b.textContent = s;
+  b.addEventListener('click', () =&gt; { seedInput.value = s; previewWorld(s); });
+  chips.appendChild(b);
+}</code></pre>
+  <h3>Sliders</h3>
+  <p>Scratch variables can be shown on the stage as sliders. On a page, a slider is an <code>&lt;input type="range"&gt;</code>, and you copy its value into your variable whenever it moves:</p>
+  <pre><code>&lt;input type="range" id="s-focal" min="120" max="700" value="300"&gt;
+
+&lt;script&gt;
+document.getElementById('s-focal').addEventListener('input', e =&gt; {
+  settings.focal = Number(e.target.value);
+});
+&lt;/script&gt;</code></pre>
+  <p>All the options live in one <code>settings</code> object. The drawing code reads <code>settings.focal</code>, <code>settings.dist</code> and so on every frame, so a change shows up immediately with no extra code.</p>
+</section>
+
+<section id="publish">
+  <h2><span class="n">STEP 12</span>Putting it online</h2>
+  <p>The terrain is a single <code>index.html</code> file with no other parts to install, so any service that can host a file can host it. This project uses GitHub Pages, which is free for public projects:</p>
+  <ol class="steps">
+    <li>Create a public repository on GitHub and upload <code>index.html</code>.</li>
+    <li>In the repository, open <strong>Settings</strong>, then <strong>Pages</strong>.</li>
+    <li>Under <strong>Source</strong> choose "Deploy from a branch", pick <code>main</code> and the root folder, and save.</li>
+    <li>After about a minute the page is live at <code>https://your-name.github.io/your-repository/</code>.</li>
+  </ol>
+  <p>A second page, like this tutorial, is another file in the same folder. The two link to each other with ordinary links such as <code>&lt;a href="tutorial.html"&gt;</code>.</p>
+</section>
+
+<section id="exercises">
+  <h2>Exercises</h2>
+  <p>The best way to learn this is to change things and watch what happens. Download <code>index.html</code>, open it in a text editor, and try these. Reload the page in the browser after each change.</p>
+  <div class="try"><strong>Warm-up</strong>Find <code>const WATER = 190;</code> and the places where 190 and 190.01 appear in <code>genPoint</code>. Raise the sea level to 230. Which numbers did you have to change, and why would it be better if they all used <code>WATER</code>?</div>
+  <div class="try"><strong>Colours</strong>In <code>genPoint</code>, change the plains colour (58, 168, 66) to an autumn orange. Then make the snow start lower by changing 355 and 395.</div>
+  <div class="try"><strong>Shape</strong>In <code>noise</code>, change the mountain stretch from 1.75 to 3. Then change the scale of the first layer from 0.00213 to 0.001. What does a smaller scale do to the hills?</div>
+  <div class="try"><strong>New feature</strong>Add a jump for walking mode. You need a variable for upward speed, a key that sets it, and gravity that reduces it every frame. Think about how you would build it in Scratch first, then translate.</div>
+  <div class="try"><strong>Your own project</strong>Pick a small Scratch project of yours that uses the pen. Start from the page in step 1, translate one custom block at a time using the cheat sheet, and test after each one with <code>console.log</code>.</div>
+  <a class="cta" href="index.html">Open the live terrain</a>
+</section>
+
+<footer>
+  <p>The terrain algorithm comes from the Scratch/TurboWarp project "3D Terrain". Code samples on this page are taken from <a href="index.html">index.html</a>, lightly shortened where marked with "...".</p>
+</footer>
+</main>
+</div>
+
+<script>
+'use strict';
+/* The live map in step 3 uses the same terrain functions as index.html. */
+const WATER = 190;
+const RAND = new Uint8Array(256);
+function setSeed(s) {
+  let stan = ((s % 4294967296) + 4294967296) % 4294967296;
+  for (let i = 0; i < 256; i++) {
+    stan = (stan * 1664525 + 1013904223) % 4294967296;
+    RAND[i] = Math.floor(stan / 16777216) % 256;
+  }
+}
+const hash = (ix, iz) => RAND[(RAND[ix & 255] + iz) & 255] / 255;
+function findHeight(x, z, scale) {
+  const sx = x * scale, sy = z * scale;
+  const fx = Math.floor(sx), fy = Math.floor(sy);
+  const tx = sx - fx, ty = sy - fy;
+  const h = (3 - 2 * tx) * tx * tx, v = (3 - 2 * ty) * ty * ty;
+  const n00 = hash(fx, fy), n10 = hash(fx + 1, fy), n01 = hash(fx, fy + 1), n11 = hash(fx + 1, fy + 1);
+  const lo = n00 + h * (n10 - n00), hi = n01 + h * (n11 - n01);
+  return lo + v * (hi - lo);
+}
+function smooth01(a, b, val) {
+  let t = (val - a) / (b - a);
+  t = t > 1 ? 1 : t < 0 ? 0 : t;
+  return t * t * (3 - 2 * t);
+}
+let wD = 0, wP = 0, wM = 0;
+function noise(x, z) {
+  let sum = findHeight(x, z, 0.00213) * 400 + findHeight(x, z, 0.00487) * 80 + findHeight(x, z, 0.01952) * 20;
+  const biome = findHeight(x + 5000, z + 5000, 0.0002);
+  wD = 1 - smooth01(0.28, 0.4, biome);
+  wM = smooth01(0.6, 0.74, biome);
+  wP = 1 - (wD + wM);
+  const amp = wD * 0.42 + wP * 0.3 + wM * 1.75;
+  const off = wD * 35 + wP * 5 + wM * 65;
+  return WATER + off + (sum - WATER) * amp;
+}
+function colourAt(x, z, out, o) {
+  const sum = noise(x, z);
+  let R = wD * 224 + wP * 58 + wM * 92, G = wD * 198 + wP * 168 + wM * 98, B = wD * 128 + wP * 66 + wM * 104;
+  const tBeach = (1 - smooth01(190, 212, sum)) * (1 - wM);
+  R += (230 - R) * tBeach; G += (217 - G) * tBeach; B += (79 - B) * tBeach;
+  const snow = smooth01(355, 395, sum);
+  R += (243 - R) * snow; G += (243 - G) * snow; B += (243 - B) * snow;
+  if (sum < 190.01) { R = 37; G = 94; B = 193; }
+  out[o] = R; out[o + 1] = G; out[o + 2] = B; out[o + 3] = 255;
+}
+const map = document.getElementById('map'), mctx = map.getContext('2d');
+const seedIn = document.getElementById('demo-seed'), zoomIn = document.getElementById('demo-zoom');
+function drawMap() {
+  const s = Number(seedIn.value) || 0, u = Number(zoomIn.value), w = map.width, h = map.height;
+  document.getElementById('demo-zoom-out').textContent = u;
+  setSeed(s);
+  const img = mctx.createImageData(w, h);
+  for (let py = 0; py < h; py++)
+    for (let px = 0; px < w; px++)
+      colourAt((px - w / 2) * u, (h / 2 - py) * u, img.data, (py * w + px) * 4);
+  mctx.putImageData(img, 0, 0);
+}
+seedIn.addEventListener('input', drawMap);
+zoomIn.addEventListener('input', drawMap);
+document.getElementById('demo-random').addEventListener('click', () => { seedIn.value = Math.floor(Math.random() * 10000) + 1; drawMap(); });
+drawMap();
+</script>
+</body>
+</html>
