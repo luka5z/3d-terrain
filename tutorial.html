@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>From Scratch Blocks to JavaScript</title>
-<meta name="claude:search" content="A step-by-step tutorial for high-school students who know Scratch, explaining how the 3D Terrain project was translated from TurboWarp blocks into JavaScript on a web page. Each step shows the algorithm in pseudocode, the original blocks and the matching JavaScript: seeded random numbers, value noise, biomes, scrolling grids, 3D projection, triangle drawing and the game loop. Includes a block-to-code cheat sheet, a live seed map you can change, and exercises. Dark page with coloured Scratch-style blocks next to code.">
+<meta name="claude:search" content="A step-by-step tutorial for high-school students who know Scratch, explaining how the 3D Terrain project was translated from TurboWarp blocks into JavaScript on a web page. Each step shows the algorithm in pseudocode, the original blocks and the matching JavaScript: seeded random numbers, value noise, biomes, scrolling grids, 3D projection, triangle drawing, the game loop, full screen mode and on-screen touch controls. Includes a block-to-code cheat sheet, a live seed map you can change, and exercises. Dark page with coloured Scratch-style blocks next to code.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Martian+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -142,7 +142,8 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line);
     <li><a href="#triangles">9 · Filling triangles</a></li>
     <li><a href="#loop">10 · Game loop and keys</a></li>
     <li><a href="#ui">11 · Dialog and sliders</a></li>
-    <li><a href="#publish">12 · Putting it online</a></li>
+    <li><a href="#touch">12 · Full screen and touch</a></li>
+    <li><a href="#publish">13 · Putting it online</a></li>
     <li><a href="#exercises">Exercises</a></li>
   </ol>
 </nav>
@@ -198,6 +199,7 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line);
     <tr><td>repeat (10)</td><td><code>for (let i = 0; i &lt; 10; i++) { ... }</code></td><td></td></tr>
     <tr><td>repeat until &lt;&gt;</td><td><code>while (!cond) { ... }</code></td><td>Note the "not": <em>until</em> stops when true, <em>while</em> continues when true.</td></tr>
     <tr><td>forever</td><td><code>requestAnimationFrame(frame)</code></td><td>A real endless loop would freeze the page. See <a href="#loop">step 10</a>.</td></tr>
+    <tr><td>&lt;mouse down?&gt;, mouse x</td><td>Pointer events</td><td>They cover mouse, finger and pen, and there can be several fingers at once. See <a href="#touch">step 12</a>.</td></tr>
     <tr><td>&lt;key (w) pressed?&gt;</td><td>Remember keys in a <code>Set</code></td><td>The browser tells you when a key goes down or up. You keep the list yourself.</td></tr>
     <tr><td>ask and wait</td><td>A form on the page</td><td>See <a href="#ui">step 11</a>.</td></tr>
     <tr><td>pen down, go to x y</td><td>Canvas drawing commands</td><td>Canvas y grows downward and (0, 0) is the top left corner.</td></tr>
@@ -748,8 +750,126 @@ document.getElementById('s-focal').addEventListener('input', e =&gt; {
   <p>All the options live in one <code>settings</code> object. The drawing code reads <code>settings.focal</code>, <code>settings.dist</code> and so on every frame, so a change shows up immediately with no extra code.</p>
 </section>
 
+<section id="touch">
+  <h2><span class="n">STEP 12</span>Full screen and touch controls</h2>
+  <p>A phone has no W, A, S, D keys, and its screen is small. Two additions make the terrain playable there: a full screen mode, and controls drawn on top of the view. Neither exists in the Scratch original, so this step is new code, not a translation. It still follows the same habit as everything before it: store the input in a few variables, and let the game loop read them.</p>
+
+  <h3>Going full screen</h3>
+  <p>A page may ask the browser to show one element on the whole screen. The terrain page asks for the box that holds the canvas, so the buttons drawn over the view come along too.</p>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>when the Full screen button is clicked (or F is pressed):
+    if the view is already full screen:
+        leave full screen
+    else:
+        ask the browser to show the view full screen
+        if the browser says no:
+            stretch the view over the whole window instead     <span class="c">// plan B</span>
+    update the button's label</code></pre>
+  <p class="label">JavaScript</p>
+  <pre><code>const stage = document.getElementById('stage');     <span class="c">// the box around the canvas</span>
+const inFullscreen = () =&gt;
+  document.fullscreenElement === stage || stage.classList.contains('fs');
+
+async function toggleFullscreen() {
+  if (inFullscreen()) {
+    if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch (e) {} }
+    stage.classList.remove('fs');
+  } else {
+    try {
+      if (!stage.requestFullscreen) throw new Error('unsupported');
+      await stage.requestFullscreen();
+      try { await screen.orientation.lock('landscape'); } catch (e) { <span class="c">/* optional */</span> }
+    } catch (e) {
+      stage.classList.add('fs');                      <span class="c">// plan B</span>
+    }
+  }
+  syncFullscreen();                                   <span class="c">// update the button's label</span>
+}</code></pre>
+  <p>Three new ideas appear here:</p>
+  <ul>
+    <li><strong><code>await</code></strong> means "start this, and carry on with the next line when it has finished". Going full screen takes a moment, and the browser may refuse. A function that uses <code>await</code> must be marked <code>async</code>.</li>
+    <li><strong><code>try { ... } catch (e) { ... }</code></strong> means "try this, and if it fails, do that instead". Scratch has nothing like it, because blocks cannot fail. Browser features can, so real pages are full of plan Bs.</li>
+    <li><strong>Plan B is a CSS class.</strong> Some phones cannot put a single element in full screen. Adding the class <code>fs</code> switches on one CSS rule, <code>.stage.fs { position: fixed; inset: 0; }</code>, which pins the view to all four edges of the window. JavaScript flips the switch, and CSS does the layout.</li>
+  </ul>
+  <div class="note"><strong>Only after a tap.</strong> Browsers allow full screen only in answer to something the user did, such as a click or a key press. A page cannot throw itself full screen when it loads. That is why the code runs from a button's click handler.</div>
+  <p>No drawing code had to change. Each frame, <code>resize()</code> already measures the canvas and sets <code>halfW</code>, the half-width of the view in Scratch units, so a wider screen simply shows more of the world to the left and right.</p>
+
+  <h3>One kind of event for mouse, finger and pen</h3>
+  <p>In Scratch, a finger on a tablet acts as the mouse, so "mouse down?" just works. A browser offers the same convenience through <em>pointer events</em>: <code>pointerdown</code>, <code>pointermove</code> and <code>pointerup</code> fire for a mouse, a finger or a pen. The big difference from Scratch is that there can be several pointers at once, one per finger, and each has its own number, <code>e.pointerId</code>.</p>
+  <p>That number is what lets one thumb steer while the other looks around. Every control remembers which pointer started on it and ignores the rest:</p>
+  <pre><code>canvas.addEventListener('pointerdown', e =&gt; {
+  if (mouseLook || drag) return;                       <span class="c">// already following a finger</span>
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  canvas.setPointerCapture(e.pointerId);               <span class="c">// keep getting its moves</span>
+});
+canvas.addEventListener('pointermove', e =&gt; {
+  if (!drag || e.pointerId !== drag.id || mouseLook) return;   <span class="c">// someone else's finger</span>
+  look(-(e.clientX - drag.x) * 1.5, -(e.clientY - drag.y) * 1.5);
+  drag.x = e.clientX;  drag.y = e.clientY;
+});</code></pre>
+  <p>One line of CSS is also needed on anything you drag: <code>touch-action: none</code>. Without it the browser uses the finger movement to scroll or zoom the page and your code never sees it.</p>
+
+  <h3>The move stick</h3>
+  <p>The stick is two circles made of plain HTML and CSS: a ring, and a knob inside it. The code measures how far the finger is from the ring's centre and turns that into two numbers between −1 and 1.</p>
+  <p class="label">Pseudocode</p>
+  <pre class="pseudo"><code>when a finger moves on the stick:
+    dx ← (fingerX − centreX) / radius                <span class="c">// −1 = far left, 1 = far right</span>
+    dy ← (fingerY − centreY) / radius                <span class="c">// −1 = top, 1 = bottom</span>
+    length ← sqrt(dx × dx + dy × dy)
+    if length &gt; 1:                                   <span class="c">// finger slid outside the ring</span>
+        dx ← dx / length,  dy ← dy / length          <span class="c">// pull it back to the edge</span>
+    move the knob picture to (dx, dy)
+    joy.x ← dx,  joy.y ← dy                          <span class="c">// tiny values count as 0</span>
+
+when the finger lifts:
+    joy.x ← 0,  joy.y ← 0, and the knob springs back</code></pre>
+  <p class="label">JavaScript</p>
+  <pre><code>const joy = { x: 0, y: 0 };
+
+function joyMove(e) {
+  const r = joyEl.getBoundingClientRect(), R = r.width / 2;    <span class="c">// where the ring is on screen</span>
+  let dx = (e.clientX - r.left - R) / R;
+  let dy = (e.clientY - r.top  - R) / R;
+  const m = Math.hypot(dx, dy);                                <span class="c">// distance from the centre</span>
+  if (m &gt; 1) { dx /= m; dy /= m; }
+  knob.style.transform = `translate(${dx * R * 0.58}px, ${dy * R * 0.58}px)`;
+  joy.x = Math.abs(dx) &lt; 0.12 ? 0 : dx;
+  joy.y = Math.abs(dy) &lt; 0.12 ? 0 : dy;
+}</code></pre>
+  <p><code>Math.hypot(dx, dy)</code> is Pythagoras: the length of the line from the centre to the finger. Dividing both numbers by that length shrinks the line to length 1 without changing its direction. The 0.12 test is a <em>dead zone</em>, so a thumb resting almost in the middle does not make the camera creep.</p>
+
+  <h3>Plugging the stick into the movement code</h3>
+  <p>Here the Scratch trick from step 10 pays off. Keys already produce a number: 1, 0 or −1. The stick produces a number in the same range. So they can simply be added, and the rest of <code>moveCamera</code> does not care where the number came from:</p>
+  <pre><code>const clamp1 = v =&gt; v &gt; 1 ? 1 : v &lt; -1 ? -1 : v;      <span class="c">// keep between −1 and 1</span>
+
+const fwd  = clamp1(K('KeyW') - K('KeyS') - joy.y);     <span class="c">// stick up is negative y</span>
+const side = clamp1(K('KeyD') - K('KeyA') + joy.x);</code></pre>
+  <p>The stick gives something the keyboard cannot. A key is either down or not, but the stick can report 0.4, so pushing it a little walks slowly. <code>clamp1</code> stops a player who uses the keys and the stick together from moving at double speed.</p>
+
+  <h3>Buttons you hold and buttons you tap</h3>
+  <p>The round buttons come in two kinds. <strong>Up</strong> and <strong>Down</strong> act while held, like "key pressed?": pressing sets a variable and releasing clears it. <strong>Walk</strong> and <strong>Fast</strong> flip a switch on each tap, the same way keys 1 and 2 do in the original.</p>
+  <pre><code><span class="c">// hold: Up sets touchFly to 1, Down sets it to -1, letting go sets it back to 0</span>
+b.addEventListener('pointerdown', e =&gt; { b.setPointerCapture(e.pointerId); set(true); });
+b.addEventListener('pointerup',     () =&gt; set(false));
+b.addEventListener('pointercancel', () =&gt; set(false));
+
+<span class="c">// tap: flip a switch</span>
+document.getElementById('t-walk').addEventListener('click', () =&gt; setWalking(!walking));</code></pre>
+  <p>Then the fly line in <code>moveCamera</code> adds the touch value to the keys, exactly like the stick:</p>
+  <pre><code>cam.y += clamp1(K('KeyE') - K('KeyQ') + touchFly) * 3 * tick;</code></pre>
+  <p><code>pointercancel</code> matters. It fires when the system takes the finger away from the page, for example when a notification slides in. Without it, the camera could keep flying upward after you let go.</p>
+
+  <h3>Showing the controls only where they help</h3>
+  <p>The stick and buttons would be clutter on a laptop. CSS hides them unless the view has the class <code>touch-on</code>, and the page adds that class when the device's main pointer is a finger:</p>
+  <pre><code>function setTouchControls(on) {
+  stage.classList.toggle('touch-on', on);
+}
+setTouchControls(window.matchMedia('(pointer: coarse)').matches);</code></pre>
+  <p><code>(pointer: coarse)</code> is the browser's way of saying "the main pointer is not precise", which means a finger. The first touch on the screen also switches the controls on, and the "On-screen controls" checkbox in the settings lets anyone override the guess.</p>
+</section>
+
 <section id="publish">
-  <h2><span class="n">STEP 12</span>Putting it online</h2>
+  <h2><span class="n">STEP 13</span>Putting it online</h2>
   <p>The terrain is a single <code>index.html</code> file with no other parts to install, so any service that can host a file can host it. This project uses GitHub Pages, which is free for public projects:</p>
   <ol class="steps">
     <li>Create a public repository on GitHub and upload <code>index.html</code>.</li>
@@ -767,6 +887,7 @@ document.getElementById('s-focal').addEventListener('input', e =&gt; {
   <div class="try"><strong>Colours</strong>In <code>genPoint</code>, change the plains colour (58, 168, 66) to an autumn orange. Then make the snow start lower by changing 355 and 395.</div>
   <div class="try"><strong>Shape</strong>In <code>noise</code>, change the mountain stretch from 1.75 to 3. Then change the scale of the first layer from 0.00213 to 0.001. What does a smaller scale do to the hills?</div>
   <div class="try"><strong>New feature</strong>Add a jump for walking mode. You need a variable for upward speed, a key that sets it, and gravity that reduces it every frame. Think about how you would build it in Scratch first, then translate.</div>
+  <div class="try"><strong>Touch</strong>Add a fifth round button that resets the camera. Copy how the Walk button is made in the HTML, give it a new <code>id</code>, and connect it with a <code>click</code> listener. Which existing button already has the code you need to run?</div>
   <div class="try"><strong>Your own project</strong>Pick a small Scratch project of yours that uses the pen. Start from the page in step 1, translate one custom block at a time using the cheat sheet, and test after each one with <code>console.log</code>.</div>
   <a class="cta" href="index.html">Open the live terrain</a>
 </section>
