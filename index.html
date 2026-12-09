@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>3D Terrain Explorer</title>
-<meta name="claude:search" content="An endless, procedurally generated 3D landscape you fly or walk over in the browser, translated from a Scratch/TurboWarp pen project. Pick a numeric seed or one of ten preset seeds, then move with WASD and the arrow keys or mouse. Side panels show the controls, FPS and rendering statistics, and sliders for field of view, view distance, shading, haze and wireframe. Dark instrument-style layout with the terrain view in the centre.">
+<meta name="claude:search" content="An endless, procedurally generated 3D landscape you fly or walk over in the browser, translated from a Scratch/TurboWarp pen project. Pick a numeric seed or one of ten preset seeds, then move with WASD and the arrow keys or mouse. Side panels show the controls, FPS and rendering statistics, and sliders for field of view, view distance, shading, haze and wireframe. A full screen mode and an on-screen stick and buttons make it playable on phones and tablets. Dark instrument-style layout with the terrain view in the centre.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Martian+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -72,6 +72,30 @@ p { margin: 0; }
   background: rgba(13, 19, 31, .78); color: var(--text); font-variant-numeric: tabular-nums;
 }
 .pill.on { background: var(--accent); color: #1a1a08; }
+.stage.fs { position: fixed; inset: 0; z-index: 20; border-radius: 0; border: 0; aspect-ratio: auto; }
+.stage:fullscreen { border-radius: 0; border: 0; }
+.fsbtn {
+  position: absolute; right: 10px; top: 10px; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  padding: 7px 10px; border-radius: 99px; background: rgba(13, 19, 31, .78); border: 1px solid rgba(231, 235, 220, .35);
+  color: var(--text); touch-action: manipulation;
+}
+/* On-screen controls for touch screens */
+.touch { position: absolute; inset: 0; pointer-events: none; display: none; user-select: none; -webkit-user-select: none; }
+.stage.touch-on .touch { display: block; }
+.joy {
+  position: absolute; left: 20px; bottom: 20px; width: 124px; height: 124px; border-radius: 50%;
+  background: rgba(13, 19, 31, .42); border: 2px solid rgba(231, 235, 220, .55);
+  pointer-events: auto; touch-action: none; display: grid; place-items: center;
+}
+.joy i { width: 52px; height: 52px; border-radius: 50%; background: var(--accent); opacity: .9; pointer-events: none; }
+.pad { position: absolute; right: 20px; bottom: 20px; display: grid; grid-template-columns: 60px 60px; gap: 10px; pointer-events: auto; }
+.pad button {
+  width: 60px; height: 60px; padding: 0; border-radius: 50%; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  background: rgba(13, 19, 31, .55); border: 2px solid rgba(231, 235, 220, .55); color: var(--text);
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.pad button.held, .pad button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #1a1a08; }
+.hint { color: var(--muted); font-size: 13px; margin-top: 12px; }
 
 /* Controls list */
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; margin: 0; }
@@ -166,8 +190,10 @@ button.primary:hover { filter: brightness(1.08); }
         <dt><kbd>Shift</kbd></dt><dd>Move three times faster</dd>
         <dt><kbd>1</kbd></dt><dd>Mouse look on or off</dd>
         <dt><kbd>2</kbd></dt><dd>Walk or fly</dd>
+        <dt><kbd>F</kbd></dt><dd>Full screen on or off</dd>
         <dt><kbd>Drag</kbd></dt><dd>Look around in the view</dd>
       </dl>
+      <p class="hint">On a touch screen, push the stick to move and drag anywhere else in the view to look. The round buttons fly up and down, switch to walking and speed you up.</p>
     </section>
     <section>
       <h2>Terrain legend</h2>
@@ -197,6 +223,16 @@ button.primary:hover { filter: brightness(1.08); }
     <div class="hud">
       <span class="pill" id="hud-mode">Flying</span>
       <span class="pill" id="hud-mouse" hidden>Mouse look · press 1 or Esc to release</span>
+    </div>
+    <button type="button" class="fsbtn" id="btn-fs" aria-pressed="false">Full screen</button>
+    <div class="touch" id="touch">
+      <div class="joy" id="joy" role="application" aria-label="Move stick: push to move and strafe"><i></i></div>
+      <div class="pad">
+        <button type="button" id="t-up" aria-label="Fly up">Up</button>
+        <button type="button" id="t-fast" aria-pressed="false" aria-label="Move fast">Fast</button>
+        <button type="button" id="t-down" aria-label="Fly down">Down</button>
+        <button type="button" id="t-walk" aria-pressed="false" aria-label="Walk on the ground">Walk</button>
+      </div>
     </div>
   </main>
 
@@ -241,6 +277,7 @@ button.primary:hover { filter: brightness(1.08); }
         <label><input type="checkbox" id="s-walk">Walk on the ground</label>
         <label><input type="checkbox" id="s-wire">Wireframe</label>
         <label><input type="checkbox" id="s-lod">Tint detail rings</label>
+        <label><input type="checkbox" id="s-touch">On-screen controls</label>
       </div>
       <div class="btns">
         <button type="button" id="btn-mouse">Mouse look</button>
@@ -546,6 +583,7 @@ let mouseLook = false;
 function setWalking(on) {
   walking = on; document.getElementById('s-walk').checked = on;
   const p = document.getElementById('hud-mode'); p.textContent = on ? 'Walking' : 'Flying'; p.classList.toggle('on', on);
+  document.getElementById('t-walk').setAttribute('aria-pressed', String(on));
 }
 function toggleMouseLook() {
   if (document.pointerLockElement === canvas) { document.exitPointerLock(); return; }
@@ -565,17 +603,17 @@ function look(dx, dy) {
 }
 document.addEventListener('mousemove', e => { if (mouseLook) look(e.movementX, e.movementY); });
 let drag = null;
-canvas.addEventListener('pointerdown', e => { if (mouseLook) return; drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.focus(); });
+canvas.addEventListener('pointerdown', e => { if (mouseLook || drag) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.focus({ preventScroll: true }); });
 canvas.addEventListener('pointermove', e => {
-  if (!drag || mouseLook) return;
+  if (!drag || e.pointerId !== drag.id || mouseLook) return;
   look(-(e.clientX - drag.x) * 1.5, -(e.clientY - drag.y) * 1.5);   // drag pulls the scene with the pointer
   drag.x = e.clientX; drag.y = e.clientY;
 });
-const endDrag = () => { drag = null; };
+const endDrag = e => { if (drag && e.pointerId === drag.id) drag = null; };
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
 canvas.style.touchAction = 'none';
 
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'ShiftLeft', 'ShiftRight']);
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'KeyF', 'ShiftLeft', 'ShiftRight']);
 window.addEventListener('keydown', e => {
   if (!started || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || !GAME_KEYS.has(e.code)) return;
   if (e.target instanceof HTMLInputElement && e.target.type === 'range') e.target.blur();
@@ -583,12 +621,18 @@ window.addEventListener('keydown', e => {
   if (!e.repeat) {
     if (e.code === 'Digit1') toggleMouseLook();
     if (e.code === 'Digit2') setWalking(!walking);
+    if (e.code === 'KeyF') toggleFullscreen();
   }
   keys.add(e.code);
 });
 window.addEventListener('keyup', e => keys.delete(e.code));
+window.addEventListener('keydown', e => { if (e.code === 'Escape' && stage.classList.contains('fs')) toggleFullscreen(); });
 window.addEventListener('blur', () => keys.clear());
 const K = c => keys.has(c) ? 1 : 0;
+const clamp1 = v => v > 1 ? 1 : v < -1 ? -1 : v;
+// Touch input: an analog stick (-1..1 on each axis), a fly axis and a "fast" switch
+const joy = { x: 0, y: 0 };
+let touchFly = 0, touchFast = false;
 
 let groundHere = 0, biomeHere = '';
 function moveCamera(dt) {
@@ -598,8 +642,8 @@ function moveCamera(dt) {
     cam.v += (K('ArrowDown') - K('ArrowUp')) * 3 * tick;
     cam.h += (K('ArrowLeft') - K('ArrowRight')) * 3 * tick;
     cam.v = Math.max(-89, Math.min(89, cam.v));
-    const sp = settings.speed * tick * (K('ShiftLeft') || K('ShiftRight') ? 3 : 1);
-    const a = -cam.h * Math.PI / 180, fwd = K('KeyW') - K('KeyS'), side = K('KeyD') - K('KeyA');
+    const sp = settings.speed * tick * (K('ShiftLeft') || K('ShiftRight') || touchFast ? 3 : 1);
+    const a = -cam.h * Math.PI / 180, fwd = clamp1(K('KeyW') - K('KeyS') - joy.y), side = clamp1(K('KeyD') - K('KeyA') + joy.x);
     cam.x += (fwd * Math.sin(a) + side * Math.sin(a + Math.PI / 2)) * sp;
     cam.z += (fwd * Math.cos(a) + side * Math.cos(a + Math.PI / 2)) * sp;
   }
@@ -609,7 +653,7 @@ function moveCamera(dt) {
     : wM >= wD && wM >= wP ? 'Mountain' : wD >= wP ? 'Desert' : 'Plains';
   if (!started) return;
   if (walking) cam.y = groundHere + 32;
-  else cam.y += (K('KeyE') - K('KeyQ')) * 3 * tick * (K('ShiftLeft') || K('ShiftRight') ? 3 : 1);
+  else cam.y += clamp1(K('KeyE') - K('KeyQ') + touchFly) * 3 * tick * (K('ShiftLeft') || K('ShiftRight') || touchFast ? 3 : 1);
 }
 
 /* ---------- Readouts ---------- */
@@ -701,6 +745,65 @@ $('btn-mouse').addEventListener('click', e => { toggleMouseLook(); e.target.blur
 $('btn-defaults').addEventListener('click', e => { Object.assign(settings, DEFAULTS); syncSettingsUI(); e.target.blur(); });
 $('btn-reset').addEventListener('click', e => { Object.assign(cam, { x: 0, y: 650, z: 0, h: 0, v: 0 }); setWalking(false); e.target.blur(); });
 $('btn-new').addEventListener('click', openDialog);
+
+/* ---------- Full screen and on-screen controls ---------- */
+const stage = $('stage');
+const inFullscreen = () => document.fullscreenElement === stage || stage.classList.contains('fs');
+function syncFullscreen() {
+  const on = inFullscreen();
+  $('btn-fs').textContent = on ? 'Exit full screen' : 'Full screen';
+  $('btn-fs').setAttribute('aria-pressed', String(on));
+}
+async function toggleFullscreen() {
+  if (inFullscreen()) {
+    if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch (e) {} }
+    stage.classList.remove('fs');
+  } else {
+    try {
+      if (!stage.requestFullscreen) throw new Error('unsupported');
+      await stage.requestFullscreen();
+      try { await screen.orientation.lock('landscape'); } catch (e) { /* optional */ }
+    } catch (e) {
+      stage.classList.add('fs');      // browsers without element fullscreen (iPhone): fill the window instead
+    }
+  }
+  syncFullscreen();
+}
+document.addEventListener('fullscreenchange', syncFullscreen);
+$('btn-fs').addEventListener('click', e => { toggleFullscreen(); e.currentTarget.blur(); });
+
+function setTouchControls(on) { stage.classList.toggle('touch-on', on); $('s-touch').checked = on; if (!on) { joy.x = joy.y = 0; touchFly = 0; } }
+$('s-touch').addEventListener('change', e => { setTouchControls(e.target.checked); e.target.blur(); });
+setTouchControls(window.matchMedia('(pointer: coarse)').matches);
+window.addEventListener('touchstart', () => { if (!$('s-touch').dataset.auto) { $('s-touch').dataset.auto = '1'; setTouchControls(true); } }, { passive: true });
+
+const joyEl = $('joy'), knob = joyEl.firstElementChild;
+let joyId = null;
+function joyMove(e) {
+  const r = joyEl.getBoundingClientRect(), R = r.width / 2;
+  let dx = (e.clientX - r.left - R) / R, dy = (e.clientY - r.top - R) / R;
+  const m = Math.hypot(dx, dy);
+  if (m > 1) { dx /= m; dy /= m; }
+  knob.style.transform = `translate(${dx * R * 0.58}px, ${dy * R * 0.58}px)`;
+  joy.x = Math.abs(dx) < 0.12 ? 0 : dx; joy.y = Math.abs(dy) < 0.12 ? 0 : dy;
+}
+function joyEnd(e) { if (e.pointerId !== joyId) return; joyId = null; joy.x = joy.y = 0; knob.style.transform = ''; }
+joyEl.addEventListener('pointerdown', e => { if (joyId !== null) return; joyId = e.pointerId; joyEl.setPointerCapture(e.pointerId); joyMove(e); e.preventDefault(); });
+joyEl.addEventListener('pointermove', e => { if (e.pointerId === joyId) joyMove(e); });
+joyEl.addEventListener('pointerup', joyEnd); joyEl.addEventListener('pointercancel', joyEnd);
+
+function holdButton(id, dir) {
+  const b = $(id);
+  const set = on => { touchFly = on ? dir : (touchFly === dir ? 0 : touchFly); b.classList.toggle('held', on); };
+  b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); set(true); e.preventDefault(); });
+  b.addEventListener('pointerup', () => set(false)); b.addEventListener('pointercancel', () => set(false));
+  b.addEventListener('keydown', e => { if (e.code === 'Space' || e.code === 'Enter') set(true); });
+  b.addEventListener('keyup', () => set(false)); b.addEventListener('blur', () => set(false));
+}
+holdButton('t-up', 1); holdButton('t-down', -1);
+$('t-walk').addEventListener('click', () => setWalking(!walking));
+$('t-fast').addEventListener('click', e => { touchFast = !touchFast; e.currentTarget.setAttribute('aria-pressed', String(touchFast)); });
+for (const el of [joyEl, $('t-up'), $('t-down'), $('t-walk'), $('t-fast')]) el.addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- Seed dialog ---------- */
 const seedInput = $('seed'), chips = $('chips');
