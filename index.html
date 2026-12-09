@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Terrain Explorer</title>
+<meta name="claude:search" content="An endless, procedurally generated 3D landscape you fly or walk over in the browser, translated from a Scratch/TurboWarp pen project. Pick a numeric seed or one of ten preset seeds, then move with WASD and the arrow keys or mouse. Side panels show the controls, FPS and rendering statistics, and sliders for field of view, view distance, shading, haze and wireframe. Dark instrument-style layout with the terrain view in the centre.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Martian+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a survey instrument. Terrain viewport in the centre, a fixed rail on each side:
+   left = how to drive it, right = live readouts and view tuning. Single dark theme by choice;
+   the accent and legend colours are taken from the terrain's own biome palette. */
+:root {
+  color-scheme: dark;
+  --ink: #0d131f;
+  --panel: #141c2b;
+  --raised: #1b2538;
+  --line: #2a3650;
+  --text: #e7ebdc;
+  --muted: #8f9bb1;
+  --accent: #e6d94f;      /* beach yellow from the terrain palette */
+  --water: #255ec1;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--ink); color: var(--text);
+  font-family: var(--font-body); font-size: 14px; line-height: 1.45;
+}
+.app {
+  height: 100%; display: grid; gap: 12px; padding: 12px;
+  grid-template-columns: 250px minmax(0, 1fr) 290px;
+  grid-template-rows: minmax(0, 1fr);
+}
+.rail {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px;
+  min-height: 0;
+}
+h1 {
+  font-family: var(--font-display); font-weight: 800; font-size: 26px; line-height: 1;
+  letter-spacing: -0.02em; margin: 0; text-wrap: balance;
+}
+h1 span { color: var(--accent); }
+h2 {
+  font-family: var(--font-mono); font-weight: 600; font-size: 10.5px; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--muted); margin: 0 0 10px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+p { margin: 0; }
+.sub { color: var(--muted); font-size: 13px; margin-top: 6px; }
+
+/* Viewport */
+.stage {
+  position: relative; min-width: 0; min-height: 0; border-radius: 10px; overflow: hidden;
+  border: 1px solid var(--line); background: #39faff;
+}
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; outline: none; }
+.stage canvas:active { cursor: grabbing; }
+.stage canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.hud {
+  position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none;
+}
+.pill {
+  font-family: var(--font-mono); font-size: 11px; padding: 4px 8px; border-radius: 99px;
+  background: rgba(13, 19, 31, .78); color: var(--text); font-variant-numeric: tabular-nums;
+}
+.pill.on { background: var(--accent); color: #1a1a08; }
+
+/* Controls list */
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; margin: 0; }
+.keys dt { display: flex; gap: 3px; flex-wrap: wrap; }
+.keys dd { margin: 0; color: var(--text); font-size: 13px; }
+kbd {
+  font-family: var(--font-mono); font-size: 10.5px; min-width: 22px; text-align: center;
+  padding: 3px 5px; border-radius: 4px; background: var(--raised);
+  border: 1px solid var(--line); border-bottom-width: 2px; color: var(--text);
+}
+.legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.legend li { display: flex; align-items: center; gap: 8px; }
+.legend i { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid rgba(255,255,255,.15); }
+
+/* Readouts */
+.fps { display: flex; align-items: baseline; gap: 8px; }
+.fps b { font-family: var(--font-mono); font-size: 34px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; line-height: 1; }
+.fps span { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+#spark { width: 100%; height: 40px; display: block; margin: 8px 0 10px; }
+.stats { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; margin: 0; }
+.stats dt { color: var(--muted); font-size: 13px; }
+.stats dd { margin: 0; font-family: var(--font-mono); font-size: 11.5px; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Settings */
+.field { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: baseline; margin-bottom: 10px; }
+.field label { font-size: 13px; }
+.field output { font-family: var(--font-mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.field input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
+.checks { display: grid; gap: 8px; margin-bottom: 12px; }
+.checks label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.checks input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; font-size: 13px; }
+input[type=color] { width: 40px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+button {
+  font: inherit; font-weight: 600; color: var(--text); background: var(--raised);
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #1a1a08; }
+button.primary:hover { filter: brightness(1.08); }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.btns button { flex: 1 1 auto; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Seed dialog */
+.veil {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  background: rgba(13, 19, 31, .55); z-index: 10;
+}
+.veil[hidden] { display: none; }
+.dialog {
+  width: min(460px, 100%); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 24px; box-shadow: 0 24px 60px rgba(0,0,0,.5);
+  display: flex; flex-direction: column; gap: 18px; max-height: 100%; overflow-y: auto;
+}
+.dialog h1 { font-size: 32px; }
+.seedrow { display: flex; gap: 8px; }
+.seedrow input {
+  flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 15px; color: var(--text);
+  background: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
+}
+.seedrow input::placeholder { color: var(--muted); }
+.dialog label.cap, .dialog .cap { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); display: block; margin-bottom: 8px; }
+.chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.chips button { font-family: var(--font-mono); font-size: 12px; font-weight: 400; padding: 8px 2px; font-variant-numeric: tabular-nums; }
+.chips button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.err { color: #ff9c8a; font-size: 13px; min-height: 1.2em; }
+
+@media (max-width: 920px) {
+  html, body { height: auto; }
+  .app { height: auto; grid-template-columns: 1fr; grid-template-rows: auto; padding: 16px; }
+  .stage { order: -1; aspect-ratio: 4 / 3; }
+  .rail { overflow: visible; }
+  .chips { grid-template-columns: repeat(5, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail" aria-label="Controls">
+    <div>
+      <h1>3D <span>Terrain</span></h1>
+      <p class="sub">An endless landscape grown from one number.</p>
+    </div>
+    <section>
+      <h2>Controls</h2>
+      <dl class="keys">
+        <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move and strafe</dd>
+        <dt><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Turn, look up and down</dd>
+        <dt><kbd>E</kbd><kbd>Q</kbd></dt><dd>Fly up and down</dd>
+        <dt><kbd>Shift</kbd></dt><dd>Move three times faster</dd>
+        <dt><kbd>1</kbd></dt><dd>Mouse look on or off</dd>
+        <dt><kbd>2</kbd></dt><dd>Walk or fly</dd>
+        <dt><kbd>Drag</kbd></dt><dd>Look around in the view</dd>
+      </dl>
+    </section>
+    <section>
+      <h2>Terrain legend</h2>
+      <ul class="legend">
+        <li><i style="background:rgb(37,94,193)"></i>Water</li>
+        <li><i style="background:rgb(230,217,79)"></i>Beach</li>
+        <li><i style="background:rgb(58,168,66)"></i>Plains</li>
+        <li><i style="background:rgb(224,198,128)"></i>Desert</li>
+        <li><i style="background:rgb(92,98,104)"></i>Mountain</li>
+        <li><i style="background:rgb(243,243,243)"></i>Snow</li>
+      </ul>
+    </section>
+    <section>
+      <h2>World</h2>
+      <dl class="stats" style="margin-bottom:12px">
+        <dt>Seed</dt><dd id="st-seed">–</dd>
+      </dl>
+      <div class="btns">
+        <button type="button" id="btn-new">New world</button>
+        <button type="button" id="btn-reset">Reset camera</button>
+      </div>
+    </section>
+  </aside>
+
+  <main class="stage" id="stage">
+    <canvas id="view" tabindex="0" aria-label="Terrain view"></canvas>
+    <div class="hud">
+      <span class="pill" id="hud-mode">Flying</span>
+      <span class="pill" id="hud-mouse" hidden>Mouse look · press 1 or Esc to release</span>
+    </div>
+  </main>
+
+  <aside class="rail" aria-label="Rendering information and view settings">
+    <section>
+      <h2>Rendering</h2>
+      <div class="fps"><b id="st-fps">0</b><span>FPS · <span id="st-ms">0.0</span> ms per frame</span></div>
+      <canvas id="spark" width="520" height="80" aria-hidden="true"></canvas>
+      <dl class="stats">
+        <dt>Triangles</dt><dd id="st-tris">0</dd>
+        <dt>Tiles near / mid / far</dt><dd id="st-lod">0</dd>
+        <dt>Resolution</dt><dd id="st-res">–</dd>
+        <dt>Renderer</dt><dd id="st-rend">–</dd>
+      </dl>
+    </section>
+    <section>
+      <h2>Camera</h2>
+      <dl class="stats">
+        <dt>Position X / Z</dt><dd id="st-pos">0</dd>
+        <dt>Altitude</dt><dd id="st-alt">0</dd>
+        <dt>Ground below</dt><dd id="st-gnd">0</dd>
+        <dt>Heading / pitch</dt><dd id="st-rot">0</dd>
+        <dt>Biome</dt><dd id="st-biome">–</dd>
+      </dl>
+    </section>
+    <section>
+      <h2>View settings</h2>
+      <div class="field"><label for="s-focal">Field of view</label><output id="o-focal"></output>
+        <input type="range" id="s-focal" min="120" max="700" step="10" value="300"></div>
+      <div class="field"><label for="s-dist">View distance</label><output id="o-dist"></output>
+        <input type="range" id="s-dist" min="0.4" max="2" step="0.1" value="1"></div>
+      <div class="field"><label for="s-speed">Move speed</label><output id="o-speed"></output>
+        <input type="range" id="s-speed" min="1" max="30" step="1" value="6"></div>
+      <div class="field"><label for="s-sens">Mouse sensitivity</label><output id="o-sens"></output>
+        <input type="range" id="s-sens" min="0.05" max="0.7" step="0.05" value="0.15"></div>
+      <div class="field"><label for="s-shade">Slope shading</label><output id="o-shade"></output>
+        <input type="range" id="s-shade" min="0" max="30" step="1" value="12"></div>
+      <div class="field"><label for="s-haze">Distance haze</label><output id="o-haze"></output>
+        <input type="range" id="s-haze" min="0" max="1" step="0.05" value="0"></div>
+      <div class="row"><label for="s-sky">Sky colour</label><input type="color" id="s-sky" value="#39faff"></div>
+      <div class="checks">
+        <label><input type="checkbox" id="s-walk">Walk on the ground</label>
+        <label><input type="checkbox" id="s-wire">Wireframe</label>
+        <label><input type="checkbox" id="s-lod">Tint detail rings</label>
+      </div>
+      <div class="btns">
+        <button type="button" id="btn-mouse">Mouse look</button>
+        <button type="button" id="btn-defaults">Defaults</button>
+      </div>
+    </section>
+  </aside>
+</div>
+
+<div class="veil" id="veil">
+  <form class="dialog" id="seedform" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+    <div>
+      <h1 id="dlg-title">3D <span>Terrain</span></h1>
+      <p class="sub">Every seed grows a different endless world. The same seed always grows the same one.</p>
+    </div>
+    <div>
+      <label class="cap" for="seed">Type a seed</label>
+      <div class="seedrow">
+        <input id="seed" type="text" inputmode="numeric" autocomplete="off" placeholder="Empty for a random seed">
+        <button type="submit" class="primary">Explore</button>
+      </div>
+      <p class="err" id="seed-err" role="alert"></p>
+    </div>
+    <div>
+      <span class="cap">Or pick one of these worlds</span>
+      <div class="chips" id="chips"></div>
+    </div>
+  </form>
+</div>
+
+<script>
+'use strict';
+/* ---------------------------------------------------------------------------
+   3D Terrain: a translation of the TurboWarp project "3D Terrain".
+   Function names in comments refer to the original custom blocks.
+--------------------------------------------------------------------------- */
+const TILE = 16;                 // "Tile Size"
+const N = 256, MASK = N - 1;     // wrap-around grid per detail level (original: 128)
+const WATER = 190;
+const NEAR = 1;
+const PRESET_SEEDS = [7, 1337, 2024, 4242, 8086, 27182, 31415, 55555, 90210, 123456];
+const DEFAULTS = { focal: 300, dist: 1, speed: 6, sens: 0.15, shade: 12, haze: 0, sky: '#39faff', wire: false, lod: false };
+
+const RAND = new Uint8Array(256);
+const LOD = [0, 1, 2].map(l => ({
+  step: TILE << l, Y: new Float32Array(N * N), K: new Uint32Array(N * N), gx: 0, gz: 0,
+}));
+
+const cam = { x: 0, y: 650, z: 0, h: 0, v: 0 };
+const settings = { ...DEFAULTS };
+let seed = 0, walking = false, started = false;
+
+/* ---------- Noise ---------- */
+function setSeed(s) {
+  seed = s;
+  let stan = ((s % 4294967296) + 4294967296) % 4294967296;
+  for (let i = 0; i < 256; i++) {
+    stan = (stan * 1664525 + 1013904223) % 4294967296;
+    RAND[i] = Math.floor(stan / 16777216) % 256;
+  }
+}
+// "Hash"
+const hash = (ix, iz) => RAND[(RAND[ix & 255] + iz) & 255] / 255;
+// "Find Height": smoothed value noise
+function findHeight(x, z, scale) {
+  const sx = x * scale, sy = z * scale;
+  const fx = Math.floor(sx), fy = Math.floor(sy);
+  const tx = sx - fx, ty = sy - fy;
+  const h = (3 - 2 * tx) * tx * tx, v = (3 - 2 * ty) * ty * ty;
+  const n00 = hash(fx, fy), n10 = hash(fx + 1, fy), n01 = hash(fx, fy + 1), n11 = hash(fx + 1, fy + 1);
+  const lo = n00 + h * (n10 - n00), hi = n01 + h * (n11 - n01);
+  return lo + v * (hi - lo);
+}
+// "Smooth01"
+function smooth01(a, b, val) {
+  let t = (val - a) / (b - a);
+  t = t > 1 ? 1 : t < 0 ? 0 : t;
+  return t * t * (3 - 2 * t);
+}
+// "Noise": returns the height and leaves the biome weights in wD / wP / wM
+let wD = 0, wP = 0, wM = 0;
+function noise(x, z) {
+  let sum = findHeight(x, z, 0.00213) * 400 + findHeight(x, z, 0.00487) * 80 + findHeight(x, z, 0.01952) * 20;
+  const biome = findHeight(x + 5000, z + 5000, 0.0002);
+  wD = 1 - smooth01(0.28, 0.4, biome);
+  wM = smooth01(0.6, 0.74, biome);
+  wP = 1 - (wD + wM);
+  const amp = wD * 0.42 + wP * 0.3 + wM * 1.75;
+  const off = wD * 35 + wP * 5 + wM * 65;
+  return WATER + off + (sum - WATER) * amp;
+}
+// "Generuj Punkt": height and colour of one grid point
+function genPoint(gx, gz, L) {
+  let sum = noise(gx * L.step, gz * L.step);
+  let R = wD * 224 + wP * 58 + wM * 92;
+  let G = wD * 198 + wP * 168 + wM * 98;
+  let B = wD * 128 + wP * 66 + wM * 104;
+  const tBeach = (1 - smooth01(190, 212, sum)) * (1 - wM);
+  R += (230 - R) * tBeach; G += (217 - G) * tBeach; B += (79 - B) * tBeach;
+  const snow = smooth01(355, 395, sum);
+  R += (243 - R) * snow; G += (243 - G) * snow; B += (243 - B) * snow;
+  if (sum < 190.01) { sum = WATER; R = 37; G = 94; B = 193; }
+  const idx = (gz & MASK) * N + (gx & MASK);
+  L.Y[idx] = sum;
+  L.K[idx] = (Math.round(R) << 16) | (Math.round(G) << 8) | Math.round(B);
+}
+
+/* ---------- Grid buffers ---------- */
+// "Bufor": fill all three grids around the camera
+function fillBuffer(L) {
+  L.gx = Math.floor(cam.x / L.step); L.gz = Math.floor(cam.z / L.step);
+  for (let z = L.gz - N / 2; z < L.gz + N / 2; z++)
+    for (let x = L.gx - N / 2; x < L.gx + N / 2; x++) genPoint(x, z, L);
+}
+function fillBuffers() { LOD.forEach(fillBuffer); }
+// "Aktualizuj Bufor": regenerate only the rows / columns that scrolled into range
+function updateBuffers() {
+  for (const L of LOD) {
+    const ngx = Math.floor(cam.x / L.step), ngz = Math.floor(cam.z / L.step);
+    if (Math.abs(ngx - L.gx) >= N || Math.abs(ngz - L.gz) >= N) { fillBuffer(L); continue; }
+    while (L.gx !== ngx) {
+      let col;
+      if (ngx > L.gx) { L.gx++; col = L.gx + N / 2 - 1; } else { L.gx--; col = L.gx - N / 2; }
+      for (let z = L.gz - N / 2; z < L.gz + N / 2; z++) genPoint(col, z, L);
+    }
+    while (L.gz !== ngz) {
+      let row;
+      if (ngz > L.gz) { L.gz++; row = L.gz + N / 2 - 1; } else { L.gz--; row = L.gz - N / 2; }
+      for (let x = L.gx - N / 2; x < L.gx + N / 2; x++) genPoint(x, row, L);
+    }
+  }
+}
+
+/* ---------- Geometry build (CPU projection + painter's order, as in the original) ---------- */
+const STRIDE = 3;                        // x, y (float32) + rgba (uint32)
+let vbuf = new ArrayBuffer(0), vf = null, vu = null, vcount = 0;
+function ensureCapacity(verts) {
+  if (vbuf.byteLength >= verts * STRIDE * 4) return;
+  vbuf = new ArrayBuffer(verts * STRIDE * 4);
+  vf = new Float32Array(vbuf); vu = new Uint32Array(vbuf);
+}
+let sinH = 0, cosH = 1, sinV = 0, cosV = 1, baseX = 0, baseZ = 0, halfW = 240, focal = 300;
+let SX = 0, SY = 0;
+let triCount = 0;
+const lodTiles = [0, 0, 0];
+let skyR = 57, skyG = 250, skyB = 255, hazeEnd = 3900;
+
+// "Rzutuj": project a world point to screen coordinates (origin centre, y up)
+function project(px, py, pz) {
+  const dx = px - cam.x, dz = pz - cam.z, dy = py - cam.y;
+  const x = dx * cosH - dz * sinH;
+  let z = dz * cosH + dx * sinH;
+  const y = dy * cosV - z * sinV;
+  z = z * cosV + dy * sinV;
+  if (z > NEAR) { SX = x * focal / z; SY = y * focal / z; return true; }
+  return false;
+}
+function vert(x, y, c) { const o = vcount * STRIDE; vf[o] = x; vf[o + 1] = y; vu[o + 2] = c; vcount++; }
+// "Draw Triangle": back-face test, then emit (the GPU does the filling the pen had to fake)
+function tri(x1, y1, x2, y2, x3, y3, c, wire) {
+  if ((x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1) >= 0) return;
+  if (wire) { vert(x1, y1, c); vert(x2, y2, c); vert(x2, y2, c); vert(x3, y3, c); vert(x3, y3, c); vert(x1, y1, c); }
+  else { vert(x1, y1, c); vert(x2, y2, c); vert(x3, y3, c); }
+  triCount++;
+}
+const LOD_TINT = [[1, .55, .55], [.55, 1, .55], [.6, .6, 1]];
+
+// "Draw Quarter": one quadrant of one detail ring, farthest tiles first
+function drawQuarter(dirX, dirZ, level, minR2, maxR) {
+  const L = LOD[level], k = L.step, Y = L.Y, K = L.K;
+  const range = Math.floor(maxR / k), max2 = maxR * maxR;
+  const wire = settings.wire, shadeK = settings.shade, haze = settings.haze, tint = settings.lod ? LOD_TINT[level] : null;
+  const cx = cam.x, cz = cam.z;
+  for (let iz = range; iz >= 0; iz--) {
+    if (dirZ < 0 && iz === 0) continue;          // same tiles as the +Z quadrant
+    const dz = iz * k, dz2 = dz * dz, wz = baseZ + iz * dirZ * k;
+    for (let ix = range; ix >= 0; ix--) {
+      if (dirX < 0 && ix === 0) continue;        // same tiles as the +X quadrant
+      const dxw = ix * k, d2 = dxw * dxw + dz2;
+      if (!(d2 > minR2 && d2 < max2)) continue;
+      const wx = baseX + ix * dirX * k;
+      if ((wz - cz) * cosH + (wx - cx) * sinH < -2 * k) continue;   // behind the camera
+      const gz = Math.floor(wz / k), gx = Math.floor(wx / k);
+      const r0 = (gz & MASK) * N, r1 = ((gz + 1) & MASK) * N, c0 = gx & MASK, c1 = (gx + 1) & MASK;
+      const yA = Y[r0 + c0], yB = Y[r0 + c1], yC = Y[r1 + c1], yD = Y[r1 + c0];
+      if (!project(wx, yA, wz)) continue; const ax = SX, ay = SY;
+      if (!project(wx + k, yB, wz)) continue; const bx = SX, by = SY;
+      if (!project(wx + k, yC, wz + k)) continue; const qx = SX, qy = SY;
+      if (!project(wx, yD, wz + k)) continue; const ex = SX, ey = SY;
+      if (ax < -halfW && bx < -halfW && qx < -halfW && ex < -halfW) continue;
+      if (ax > halfW && bx > halfW && qx > halfW && ex > halfW) continue;
+      if (ay < -180 && by < -180 && qy < -180 && ey < -180) continue;
+      if (ay > 180 && by > 180 && qy > 180 && ey > 180) continue;
+      // Colour, then brightness shift by slope (pen "change brightness by shadow")
+      const col = K[r0 + c0];
+      let r = col >> 16, g = (col >> 8) & 255, b = col & 255;
+      let shadow = ((yB - yA) + (yD - yA)) / k * shadeK;
+      shadow = shadow > 30 ? 30 : shadow < -30 ? -30 : shadow;
+      const V = Math.max(r, g, b) / 2.55;
+      if (V > 0) {
+        let V2 = V + shadow; V2 = V2 > 100 ? 100 : V2 < 0 ? 0 : V2;
+        const f = V2 / V; r *= f; g *= f; b *= f;
+      }
+      if (tint) { r *= tint[0]; g *= tint[1]; b *= tint[2]; }
+      if (haze > 0) {
+        const t = smooth01(hazeEnd * 0.35, hazeEnd, Math.sqrt(d2)) * haze;
+        r += (skyR - r) * t; g += (skyG - g) * t; b += (skyB - b) * t;
+      }
+      const c = (255 << 24 | (b & 255) << 16 | (g & 255) << 8 | (r & 255)) >>> 0;
+      const before = triCount;
+      tri(ax, ay, ex, ey, qx, qy, c, wire);
+      tri(ax, ay, qx, qy, bx, by, c, wire);
+      if (triCount !== before) lodTiles[level]++;
+    }
+  }
+}
+const QUADS = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
+// "Draw"
+function buildFrame() {
+  const m = settings.dist;
+  const rings = [[2, (1750 * m) ** 2, 3900 * m], [1, (780 * m) ** 2, 1950 * m], [0, -1, 920 * m]];
+  let cap = 0;
+  for (const [l, , maxR] of rings) { const r = Math.floor(maxR / LOD[l].step) + 1; cap += r * r * 4; }
+  ensureCapacity(cap * 12);
+  vcount = 0; triCount = 0; lodTiles.fill(0);
+  focal = settings.focal; hazeEnd = 3900 * m;
+  const rad = Math.PI / 180;
+  sinH = Math.sin(-cam.h * rad); cosH = Math.cos(-cam.h * rad);
+  sinV = Math.sin(-cam.v * rad); cosV = Math.cos(-cam.v * rad);
+  baseX = Math.floor(cam.x / (TILE * 4)) * TILE * 4;
+  baseZ = Math.floor(cam.z / (TILE * 4)) * TILE * 4;
+  for (const [l, minR2, maxR] of rings)
+    for (const [dx, dz] of QUADS) drawQuarter(dx, dz, l, minR2, maxR);
+}
+
+/* ---------- Renderers ---------- */
+const canvas = document.getElementById('view');
+let gl = null, ctx2d = null, glBuf = null, uScale = null, rendererName = '';
+function initRenderer() {
+  try { gl = canvas.getContext('webgl', { antialias: true, alpha: false }); } catch (e) { gl = null; }
+  if (gl) {
+    const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, mk(gl.VERTEX_SHADER, 'attribute vec2 p;attribute vec4 c;uniform vec2 s;varying vec4 vc;void main(){vc=c;gl_Position=vec4(p*s,0.,1.);}'));
+    gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec4 vc;void main(){gl_FragColor=vc;}'));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; }
+    else {
+      gl.useProgram(prog);
+      glBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, glBuf);
+      const ap = gl.getAttribLocation(prog, 'p'), ac = gl.getAttribLocation(prog, 'c');
+      gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 12, 0);
+      gl.enableVertexAttribArray(ac); gl.vertexAttribPointer(ac, 4, gl.UNSIGNED_BYTE, true, 12, 8);
+      uScale = gl.getUniformLocation(prog, 's');
+      gl.disable(gl.DEPTH_TEST);
+      rendererName = 'WebGL';
+      return;
+    }
+  }
+  ctx2d = canvas.getContext('2d');
+  rendererName = 'Canvas 2D';
+}
+function drawFrame() {
+  const w = canvas.width, h = canvas.height;
+  if (gl) {
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(skyR / 255, skyG / 255, skyB / 255, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!vcount) return;
+    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(vbuf, 0, vcount * 12), gl.STREAM_DRAW);
+    gl.uniform2f(uScale, 1 / halfW, 1 / 180);
+    gl.drawArrays(settings.wire ? gl.LINES : gl.TRIANGLES, 0, vcount);
+    return;
+  }
+  const c = ctx2d, s = h / 360, ox = w / 2, oy = h / 2;
+  c.fillStyle = `rgb(${skyR},${skyG},${skyB})`; c.fillRect(0, 0, w, h);
+  c.lineWidth = 1; c.lineJoin = 'round';
+  const per = settings.wire ? 6 : 3;
+  for (let i = 0; i < vcount; i += per) {
+    const o = i * STRIDE, col = vu[o + 2];
+    const css = `rgb(${col & 255},${(col >> 8) & 255},${(col >> 16) & 255})`;
+    const step = settings.wire ? 2 : 1;
+    c.beginPath();
+    c.moveTo(ox + vf[o] * s, oy - vf[o + 1] * s);
+    c.lineTo(ox + vf[o + step * 3] * s, oy - vf[o + step * 3 + 1] * s);
+    c.lineTo(ox + vf[o + step * 6] * s, oy - vf[o + step * 6 + 1] * s);
+    c.closePath();
+    c.strokeStyle = css; c.stroke();
+    if (!settings.wire) { c.fillStyle = css; c.fill(); }
+  }
+}
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(2, Math.round(canvas.clientWidth * dpr)), h = Math.max(2, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  halfW = 180 * w / h;       // the view keeps the original 360-unit height and widens with the window
+}
+
+/* ---------- Input and camera ("Camera Movement") ---------- */
+const keys = new Set();
+const veil = document.getElementById('veil');
+const isTyping = e => e.target instanceof HTMLInputElement && (e.target.type === 'text');
+let mouseLook = false;
+function setWalking(on) {
+  walking = on; document.getElementById('s-walk').checked = on;
+  const p = document.getElementById('hud-mode'); p.textContent = on ? 'Walking' : 'Flying'; p.classList.toggle('on', on);
+}
+function toggleMouseLook() {
+  if (document.pointerLockElement === canvas) { document.exitPointerLock(); return; }
+  try {
+    const r = canvas.requestPointerLock();
+    if (r && r.catch) r.catch(() => {});
+  } catch (e) { /* not allowed here: dragging in the view still works */ }
+}
+document.addEventListener('pointerlockchange', () => {
+  mouseLook = document.pointerLockElement === canvas;
+  document.getElementById('hud-mouse').hidden = !mouseLook;
+  document.getElementById('btn-mouse').textContent = mouseLook ? 'Release mouse' : 'Mouse look';
+});
+function look(dx, dy) {
+  cam.h -= dx * settings.sens;
+  cam.v = Math.max(-89, Math.min(89, cam.v + dy * settings.sens));
+}
+document.addEventListener('mousemove', e => { if (mouseLook) look(e.movementX, e.movementY); });
+let drag = null;
+canvas.addEventListener('pointerdown', e => { if (mouseLook) return; drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.focus(); });
+canvas.addEventListener('pointermove', e => {
+  if (!drag || mouseLook) return;
+  look(-(e.clientX - drag.x) * 1.5, -(e.clientY - drag.y) * 1.5);   // drag pulls the scene with the pointer
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+const endDrag = () => { drag = null; };
+canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+canvas.style.touchAction = 'none';
+
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'ShiftLeft', 'ShiftRight']);
+window.addEventListener('keydown', e => {
+  if (!started || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey || !GAME_KEYS.has(e.code)) return;
+  if (e.target instanceof HTMLInputElement && e.target.type === 'range') e.target.blur();
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (!e.repeat) {
+    if (e.code === 'Digit1') toggleMouseLook();
+    if (e.code === 'Digit2') setWalking(!walking);
+  }
+  keys.add(e.code);
+});
+window.addEventListener('keyup', e => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+const K = c => keys.has(c) ? 1 : 0;
+
+let groundHere = 0, biomeHere = '';
+function moveCamera(dt) {
+  const tick = dt * 30;                         // the original ran at 30 steps per second
+  if (!started) { cam.h += 5 * dt; }            // slow orbit behind the seed dialog
+  else {
+    cam.v += (K('ArrowDown') - K('ArrowUp')) * 3 * tick;
+    cam.h += (K('ArrowLeft') - K('ArrowRight')) * 3 * tick;
+    cam.v = Math.max(-89, Math.min(89, cam.v));
+    const sp = settings.speed * tick * (K('ShiftLeft') || K('ShiftRight') ? 3 : 1);
+    const a = -cam.h * Math.PI / 180, fwd = K('KeyW') - K('KeyS'), side = K('KeyD') - K('KeyA');
+    cam.x += (fwd * Math.sin(a) + side * Math.sin(a + Math.PI / 2)) * sp;
+    cam.z += (fwd * Math.cos(a) + side * Math.cos(a + Math.PI / 2)) * sp;
+  }
+  const raw = noise(cam.x, cam.z);
+  groundHere = Math.max(raw, WATER);
+  biomeHere = raw < 190.01 ? 'Water' : raw > 375 ? 'Snow' : (raw < 201 && wM < 0.5) ? 'Beach'
+    : wM >= wD && wM >= wP ? 'Mountain' : wD >= wP ? 'Desert' : 'Plains';
+  if (!started) return;
+  if (walking) cam.y = groundHere + 32;
+  else cam.y += (K('KeyE') - K('KeyQ')) * 3 * tick * (K('ShiftLeft') || K('ShiftRight') ? 3 : 1);
+}
+
+/* ---------- Readouts ---------- */
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const history = new Float32Array(120); let histPos = 0;
+let fpsSmooth = 0, msSmooth = 0, lastStats = 0;
+function drawSpark() {
+  const c = $('spark'), g = c.getContext('2d'), w = c.width, h = c.height;
+  g.clearRect(0, 0, w, h);
+  let max = 20; for (const v of history) if (v > max) max = v;
+  max = Math.ceil(max / 20) * 20;
+  g.strokeStyle = '#2a3650'; g.lineWidth = 1;
+  for (let f = 20; f < max; f += 20) { const y = h - f / max * (h - 4) - 2; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  g.beginPath();
+  let lx = 0, ly = 0;
+  for (let i = 0; i < history.length; i++) {
+    const v = history[(histPos + i) % history.length];
+    lx = i / (history.length - 1) * (w - 6); ly = h - v / max * (h - 4) - 2;
+    i ? g.lineTo(lx, ly) : g.moveTo(lx, ly);
+  }
+  g.strokeStyle = '#e6d94f'; g.lineWidth = 2; g.stroke();
+  g.lineTo(lx, h); g.lineTo(0, h); g.closePath(); g.fillStyle = 'rgba(230,217,79,.14)'; g.fill();
+  g.beginPath(); g.arc(lx, ly, 4, 0, 7); g.fillStyle = '#e6d94f'; g.fill();
+}
+function updateStats(now) {
+  if (now - lastStats < 250) return;
+  lastStats = now;
+  history[histPos] = fpsSmooth; histPos = (histPos + 1) % history.length;
+  $('st-fps').textContent = Math.round(fpsSmooth);
+  $('st-ms').textContent = msSmooth.toFixed(1);
+  $('st-tris').textContent = fmt(triCount);
+  $('st-lod').textContent = lodTiles.map(fmt).join(' / ');
+  $('st-res').textContent = `${canvas.width} × ${canvas.height}`;
+  $('st-rend').textContent = rendererName;
+  $('st-pos').textContent = `${fmt(cam.x)} / ${fmt(cam.z)}`;
+  $('st-alt').textContent = fmt(cam.y);
+  $('st-gnd').textContent = fmt(groundHere);
+  $('st-rot').textContent = `${Math.round(((cam.h % 360) + 360) % 360)}° / ${Math.round(-cam.v)}°`;
+  $('st-biome').textContent = biomeHere;
+  drawSpark();
+}
+
+/* ---------- Main loop ---------- */
+let lastT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - lastT) / 1000 || 0.016); lastT = now;
+  const t0 = performance.now();
+  resize();
+  moveCamera(dt);
+  updateBuffers();
+  buildFrame();
+  drawFrame();
+  const ms = performance.now() - t0;
+  fpsSmooth += (1 / dt - fpsSmooth) * (fpsSmooth ? 0.1 : 1);
+  msSmooth += (ms - msSmooth) * (msSmooth ? 0.1 : 1);
+  updateStats(now);
+}
+
+/* ---------- Settings widget ---------- */
+function applySky() {
+  const v = parseInt(settings.sky.slice(1), 16);
+  skyR = v >> 16; skyG = (v >> 8) & 255; skyB = v & 255;
+  $('stage').style.background = settings.sky;
+}
+const LABELS = {
+  focal: v => `${Math.round(2 * Math.atan(180 / v) * 180 / Math.PI)}° · focal ${v}`,
+  dist: v => `${Math.round(3900 * v).toLocaleString('en-US')} units`,
+  speed: v => `${v * 30} units/s`,
+  sens: v => `${(+v).toFixed(2)}°/px`,
+  shade: v => v == 0 ? 'off' : `${v}`,
+  haze: v => v == 0 ? 'off' : `${Math.round(v * 100)}%`,
+};
+function syncSettingsUI() {
+  for (const k of Object.keys(LABELS)) { $('s-' + k).value = settings[k]; $('o-' + k).textContent = LABELS[k](settings[k]); }
+  $('s-sky').value = settings.sky; $('s-wire').checked = settings.wire; $('s-lod').checked = settings.lod;
+  applySky();
+}
+for (const k of Object.keys(LABELS)) {
+  $('s-' + k).addEventListener('input', e => { settings[k] = +e.target.value; $('o-' + k).textContent = LABELS[k](settings[k]); });
+  $('s-' + k).addEventListener('change', e => e.target.blur());
+}
+$('s-sky').addEventListener('input', e => { settings.sky = e.target.value; applySky(); });
+$('s-wire').addEventListener('change', e => { settings.wire = e.target.checked; e.target.blur(); });
+$('s-lod').addEventListener('change', e => { settings.lod = e.target.checked; e.target.blur(); });
+$('s-walk').addEventListener('change', e => { setWalking(e.target.checked); e.target.blur(); });
+$('btn-mouse').addEventListener('click', e => { toggleMouseLook(); e.target.blur(); });
+$('btn-defaults').addEventListener('click', e => { Object.assign(settings, DEFAULTS); syncSettingsUI(); e.target.blur(); });
+$('btn-reset').addEventListener('click', e => { Object.assign(cam, { x: 0, y: 650, z: 0, h: 0, v: 0 }); setWalking(false); e.target.blur(); });
+$('btn-new').addEventListener('click', openDialog);
+
+/* ---------- Seed dialog ---------- */
+const seedInput = $('seed'), chips = $('chips');
+function loadWorld(s) { setSeed(s); fillBuffers(); $('st-seed').textContent = String(s); }
+function markChip(s) { for (const b of chips.children) b.setAttribute('aria-pressed', String(+b.dataset.seed === s)); }
+for (const s of PRESET_SEEDS) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = s; b.dataset.seed = s; b.setAttribute('aria-pressed', 'false');
+  b.title = `Preview seed ${s}`;
+  b.addEventListener('click', () => { seedInput.value = s; $('seed-err').textContent = ''; markChip(s); previewWorld(s); });
+  b.addEventListener('dblclick', () => $('seedform').requestSubmit());
+  chips.appendChild(b);
+}
+function previewWorld(s) { Object.assign(cam, { x: 0, y: 650, z: 0, v: 14 }); loadWorld(s); }
+function openDialog() {
+  started = false; keys.clear();
+  if (document.pointerLockElement) document.exitPointerLock();
+  veil.hidden = false; seedInput.value = String(seed); markChip(seed);
+  Object.assign(cam, { x: 0, y: 650, z: 0, v: 14 }); setWalking(false);
+  seedInput.focus(); seedInput.select();
+}
+seedInput.addEventListener('input', () => { markChip(Number(seedInput.value.trim() || NaN)); $('seed-err').textContent = ''; });
+$('seedform').addEventListener('submit', e => {
+  e.preventDefault();
+  const raw = seedInput.value.trim();
+  let s = Number(raw);
+  if (raw !== '' && !Number.isFinite(s)) { $('seed-err').textContent = 'A seed is a number, for example 4242. Leave the box empty for a random one.'; return; }
+  if (raw === '' || s === 0) s = Math.floor(Math.random() * 10001);    // as in the original: 0 means random
+  if (s !== seed) loadWorld(s);
+  Object.assign(cam, { x: 0, y: 650, z: 0, h: 0, v: 0 });
+  started = true; veil.hidden = true; canvas.focus();
+});
+
+/* ---------- Boot (keeps the world across a republish when hosted in the Claude viewer) ---------- */
+function start(saved) {
+  initRenderer();
+  if (saved && saved.settings) Object.assign(settings, saved.settings);
+  syncSettingsUI();
+  if (saved && saved.started) {
+    loadWorld(saved.seed); Object.assign(cam, saved.cam); fillBuffers();
+    setWalking(!!saved.walking); started = true; veil.hidden = true;
+  } else {
+    previewWorld(PRESET_SEEDS[3]); seedInput.value = ''; markChip(NaN);
+  }
+  requestAnimationFrame(frame);
+}
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ started, seed, cam: { ...cam }, walking, settings: { ...settings } }));
+if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+</script>
+</body>
+</html>
